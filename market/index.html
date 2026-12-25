@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>US job market dashboard | Raza Ali</title>
+<meta name="description" content="Who's hiring, who's cutting, and how your field is doing. A US job market dashboard built on public data.">
+<meta name="theme-color" content="#050608">
+<meta property="og:title" content="US job market dashboard">
+<meta property="og:description" content="Who's hiring, who's cutting, and how your field is doing.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23050608'/%3E%3Cpath d='M10 44 24 28l12 8 18-20' fill='none' stroke='%234c8dff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../site.css">
+<style>
+section{padding:clamp(56px,7vw,100px) 0}
+.sub{color:var(--text-2);font-size:18px;max-width:42em;margin-top:14px}
+.src{color:var(--grey);font-size:14px;margin-top:18px}.src a{color:var(--text-2)}
+h2{font-size:clamp(30px,3.8vw,48px)}
+.head{padding:clamp(110px,14vw,160px) 0 clamp(40px,5vw,64px);background:radial-gradient(90% 120% at 88% 0,#12326f 0,#081330 40%,var(--black) 78%)}
+.head h1{font-size:clamp(40px,6.6vw,92px);line-height:.98;letter-spacing:-.045em;max-width:11.5em;padding-bottom:.06em}
+.head .sub{font-size:clamp(18px,1.7vw,22px);color:#c4d0e4;max-width:36em;margin-top:22px}
+.kpi{display:grid;grid-template-columns:repeat(5,1fr);margin-top:clamp(36px,5vw,64px);border-block:1px solid rgba(185,208,255,.22)}
+.kpi li{padding:22px 20px;border-left:1px solid rgba(185,208,255,.22)}.kpi li:first-child{border:0;padding-left:0}
+.kpi span{color:#b6c3da;font-size:15px;display:block;line-height:1.35;min-height:2.7em}.kpi b{display:block;font-size:clamp(32px,3.4vw,48px);font-weight:600;font-stretch:112%;letter-spacing:-.035em;line-height:1.1;margin:6px 0 4px}
+.kpi small{font-size:14px;color:#9fb0cc;line-height:1.35;display:block}.kpi svg{width:100%;height:34px;margin-top:12px;overflow:visible}
+.learn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(28px,5vw,80px);margin-top:36px}
+.learn li{padding:26px 0;border-top:1px solid var(--line)}.learn h3{font-size:23px;letter-spacing:-.015em}.learn p{color:var(--text-2);margin-top:8px}
+.field{background:linear-gradient(165deg,#0b1f45,#07122a 60%,#050912)}
+.pick{display:flex;flex-wrap:wrap;gap:16px;margin-top:28px}.pick label{display:grid;gap:7px;font-size:15px;color:#b6c3da;flex:0 1 330px}
+select,input[type=search]{min-height:50px;padding:0 14px;border-radius:4px;border:1px solid rgba(185,208,255,.36);background:#081022;color:#fff;font-size:17px;width:100%}
+.out{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr);gap:clamp(28px,4vw,64px);margin-top:36px;align-items:start}
+.panel{background:rgba(4,9,20,.6);border:1px solid rgba(185,208,255,.18);border-radius:6px;padding:clamp(18px,2vw,28px)}
+.panel h3{font-size:19px;letter-spacing:-.01em;font-stretch:105%}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;font-size:15px;color:var(--text-2)}.key i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:8px;vertical-align:middle}.key i.sq{height:12px;width:12px;border-radius:3px}
+.read h3{font-size:clamp(26px,2.7vw,36px)}.read p{margin-top:14px;color:#c4d0e4}
+.read dl{margin-top:22px}.read dl div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid rgba(185,208,255,.2)}.read dt{color:#b6c3da}.read dd{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.near{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chip{min-height:44px;padding:0 15px;border-radius:4px;border:1px solid rgba(185,208,255,.34);background:none;cursor:pointer;font-size:15px}.chip:hover,.chip[aria-pressed=true]{background:var(--blue-deep);border-color:var(--blue-deep);color:#fff}
+svg.plot{width:100%;overflow:visible;margin-top:14px;touch-action:pan-y}svg.plot text{font:500 13.5px Archivo,Arial,sans-serif;fill:#9aa5b4}svg.plot text.s{fill:#fff;font-weight:600}
+.dot{cursor:pointer}.dot:focus{outline:none}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,2.4vw,36px);margin-top:36px;align-items:start}
+.hb{display:grid;gap:4px;margin-top:18px}.hb li span{overflow-wrap:anywhere}.hb li{display:grid;grid-template-columns:minmax(0,11em) 1fr 5em;gap:12px;align-items:center;font-size:15.5px;min-height:30px}
+.hb .t{position:relative;height:14px}.hb i{position:absolute;inset:0 auto 0 0;background:var(--blue);border-radius:0 4px 4px 0}.hb u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--silver);border-radius:1px}
+.hb em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.co{margin-top:28px}.co .pick{margin-top:0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:16px;margin-top:20px}th,td{text-align:right;padding:12px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}th:first-child,td:first-child{text-align:left;padding-left:0;white-space:normal}th{color:var(--grey);font-weight:500;font-size:15px;vertical-align:bottom}td a{font-weight:600;text-decoration:underline;text-decoration-color:rgba(76,141,255,.7);text-underline-offset:4px}
+td .m{display:inline-block;width:110px;height:8px;border-radius:4px;background:#1c2737;vertical-align:middle;margin-left:12px;overflow:hidden}td .m i{display:block;height:100%;background:var(--blue)}
+.tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin-top:22px}
+.tiles button{aspect-ratio:1;border:0;border-radius:4px;padding:0;font-size:clamp(11px,1.25vw,16px);font-weight:600;cursor:pointer;display:grid;place-content:center;line-height:1.15}.tiles small{font-weight:500;font-size:.82em;font-variant-numeric:tabular-nums}
+.tiles button:hover,.tiles button[aria-pressed=true]{outline:2px solid #fff;outline-offset:1px}
+.scale{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--text-2);font-size:14.5px}.scale i{width:160px;height:10px;border-radius:3px;background:linear-gradient(90deg,#26303e,#28497f,#4c8dff,#c3d8ff)}
+details{margin-top:22px;border-top:1px solid var(--line)}summary{cursor:pointer;padding:15px 0;font-weight:600}
+.about{background:#d5dae1;color:#0a0d13}.about .sub,.about .src{color:#36404d}.about .two{margin-top:28px}.about h3{font-size:22px;margin-bottom:12px}.about li{padding:9px 0;border-top:1px solid rgba(10,13,19,.2);line-height:1.45}.about a{text-decoration-color:var(--blue-deep)}.about .ok::before{content:"\2713";color:var(--blue-deep);font-weight:800;margin-right:10px}
+#tip{position:fixed;z-index:80;pointer-events:none;background:#eef1f5;color:#0a0d13;border-radius:4px;padding:9px 12px;font-size:14.5px;line-height:1.4;max-width:250px;opacity:0;transition:opacity .12s;box-shadow:0 8px 28px rgba(0,0,0,.5)}#tip b{display:block}
+#bad{display:none;padding:20px;background:#3a1620;border-radius:4px;margin-top:24px}
+@media(max-width:1000px){.kpi{grid-template-columns:repeat(2,1fr)}.kpi li{border-left:0;padding-left:0;border-top:1px solid rgba(185,208,255,.22)}.kpi li:nth-child(-n+2){border-top:0}.kpi li:last-child{grid-column:1/-1}.kpi span{min-height:0}.out,.two,.learn{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.hb li{grid-template-columns:minmax(0,8.2em) 1fr 4.4em;gap:8px;font-size:14.5px}.tiles{gap:3px}.tiles small{display:none}td .m{display:none}table{font-size:15px}th,td{padding:11px 6px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#field">Skip to your field</a>
+<nav class="nav" aria-label="Main"><div class="wrap"><a class="me" href="../">Raza Ali</a><a class="l" href="#field">Your field</a><a class="l" href="#cuts">Layoffs</a><a class="l" href="#hiring">Who's hiring</a><a class="l" href="#where">Where</a><a class="btn line" href="../">Back to site</a></div></nav>
+<main>
+<header class="head"><div class="wrap">
+  <h1 class="metal" id="h1">The US job market</h1>
+  <p class="sub" id="lead">Who's hiring, who's cutting, and how your field is doing.</p>
+  <p id="bad" role="alert">The data didn't load. Try refreshing the page.</p>
+  <ul class="kpi" id="kpi"></ul>
+</div></header>
+
+<section><div class="wrap"><h2>What it adds up to</h2><ul class="learn" id="learn"></ul></div></section>
+
+<section class="field" id="field"><div class="wrap">
+  <h2>How is your field doing?</h2><p class="sub">Pick your field and state. An index of 100 means the same number of job postings as February 2020, just before the pandemic.</p>
+  <div class="pick"><label for="f">Field<select id="f"></select></label><label for="s">State<select id="s"></select></label></div>
+  <div class="out"><div class="panel"><h3 id="lt"></h3><div class="key"><span><i style="background:var(--blue)"></i><span id="k1"></span></span><span><i style="background:#aeb8c5"></i>All US jobs</span></div><svg class="plot" id="line" height="320"></svg></div>
+    <div class="read" id="read" aria-live="polite"></div></div>
+  <p class="src" id="s1"></p>
+</div></section>
+
+<section id="map"><div class="wrap">
+  <h2>Every field on one page</h2><p class="sub">Right means more jobs than before the pandemic. Up means growing faster over the past year. Select a dot to load that field above.</p>
+  <div class="panel" style="margin-top:28px"><svg class="plot" id="quad" height="560" role="group" aria-label="47 fields by job postings level and one-year growth"></svg></div>
+  <details><summary>See all fields as a table</summary><div class="scroll"><table id="ft"><thead><tr><th>Field</th><th>vs Feb 2020</th><th>Past year</th><th>Past 3 months</th></tr></thead><tbody></tbody></table></div></details>
+</div></section>
+
+<section id="cuts" style="background:#0a0d13"><div class="wrap">
+  <h2 id="ch"></h2><p class="sub" id="cs"></p>
+  <div class="two"><div class="panel"><h3>Announced job cuts by industry</h3><div class="key"><span><i class="sq" style="background:var(--blue)"></i><span data-y="0"></span>&nbsp;so far</span><span><i style="background:var(--silver);width:3px;height:15px"></i>Same point in&nbsp;<span data-y="1"></span></span></div><ul class="hb" id="ind"></ul></div>
+  <div style="display:grid;gap:clamp(20px,2.4vw,36px)"><div class="panel"><h3>Reasons employers gave</h3><ul class="hb" id="rea"></ul></div>
+  <div class="panel"><h3>Announced cuts by month</h3><div class="key"><span><i class="sq" style="background:var(--blue)"></i><span data-y="0"></span></span><span><i class="sq" style="background:#7d8898"></i><span data-y="1"></span></span></div><svg class="plot" id="mon" height="220"></svg></div></div></div>
+  <p class="src" id="s2"></p>
+</div></section>
+
+<section id="hiring"><div class="wrap">
+  <h2>Who's hiring right now</h2><p class="sub" id="hs"></p>
+  <div class="co"><div class="pick"><label for="fn">Type of role<select id="fn"></select></label><label for="q">Find a company<input id="q" type="search" placeholder="Company name" autocomplete="off"></label></div>
+  <div class="scroll"><table id="ct"><thead><tr><th>Company</th><th>Open roles</th><th>Posted in last 30 days</th></tr></thead><tbody></tbody></table></div><button class="btn line" id="more" style="margin-top:22px">Show all companies</button></div>
+  <p class="src" id="s3"></p>
+</div></section>
+
+<section id="where" style="background:#0a0d13"><div class="wrap">
+  <h2>Where the jobs are</h2><p class="sub" id="ws"></p>
+  <div class="two"><div class="panel"><h3>Job postings by state, February 2020 = 100</h3><div class="tiles" id="tiles"></div><div class="scale"><span id="lo"></span><i></i><span id="hi"></span></div></div>
+  <div class="panel"><h3>Big metro areas</h3><ul class="hb" id="metro"></ul></div></div>
+</div></section>
+
+<section class="about"><div class="wrap"><h2>How this was built</h2><p class="sub">A Python script pulls public data and runs a set of checks. If any check fails, the page keeps its last good numbers. I built it with Claude. <a href="https://github.com/razar04/razar04.github.io/blob/main/scripts/update_data.py">Read the code</a>.</p>
+  <div class="two"><div><h3>Checks passed on the last run</h3><ul id="checks"></ul></div><div><h3>What to keep in mind</h3><ul>
+    <li>Postings count job ads, not hires. A company can advertise and not fill the role.</li>
+    <li>Announced layoffs are plans. Some never happen, and many smaller cuts are never announced.</li>
+    <li>The company list is about 60 mostly tech employers whose job boards are public. It isn't the whole market.</li>
+    <li>Roles are sorted by job title, so some land in the wrong group.</li>
+    <li>The suggestions are general, not career advice for your situation.</li>
+    <li>Sources: <a href="https://github.com/hiring-lab">Indeed Hiring Lab</a> (CC BY 4.0), <a href="https://fred.stlouisfed.org">FRED</a> (Bureau of Labor Statistics and Department of Labor data), <a id="cg">Challenger, Gray &amp; Christmas</a>, and company job boards.</li></ul></div></div>
+</div></section>
+</main>
+<footer class="foot"><div class="wrap"><span>Built by <a href="../">Raza Ali</a></span><span id="built"></span></div></footer>
+<div id="tip" role="status"></div>
+<script src="market.js"></script>
+</body>
+</html>

@@ -1,0 +1,370 @@
+{
+ "report": "November 2026",
+ "published": "2026-12-03",
+ "through": "November",
+ "url": "https://www.challengergray.com/blog/challenger-report-november-2026-job-cut-plans-rise-71/",
+ "month": 75321,
+ "ytd": 692510,
+ "prev_ytd": 1170821,
+ "ai_ytd": 142393,
+ "ai_prev_ytd": 54694,
+ "hiring_ytd": 678188,
+ "hiring_prev_ytd": 497151,
+ "hiring_seasonal": 487400,
+ "industries": [
+  {
+   "name": "Aerospace/Defense",
+   "month": 2880,
+   "ytd": 9398,
+   "prev": 3569
+  },
+  {
+   "name": "Apparel",
+   "month": 762,
+   "ytd": 6019,
+   "prev": 4137
+  },
+  {
+   "name": "Automotive",
+   "month": 1496,
+   "ytd": 22570,
+   "prev": 29041
+  },
+  {
+   "name": "Chemical",
+   "month": 4,
+   "ytd": 5839,
+   "prev": 2880
+  },
+  {
+   "name": "Construction",
+   "month": 53,
+   "ytd": 4890,
+   "prev": 8218
+  },
+  {
+   "name": "Consumer Products",
+   "month": 16807,
+   "ytd": 51131,
+   "prev": 43337
+  },
+  {
+   "name": "Education",
+   "month": 0,
+   "ytd": 15679,
+   "prev": 22167
+  },
+  {
+   "name": "Electronics",
+   "month": 154,
+   "ytd": 6141,
+   "prev": 7601
+  },
+  {
+   "name": "Energy",
+   "month": 387,
+   "ytd": 3077,
+   "prev": 15566
+  },
+  {
+   "name": "Entertainment/Leisure",
+   "month": 6327,
+   "ytd": 21237,
+   "prev": 23518
+  },
+  {
+   "name": "Financial",
+   "month": 1606,
+   "ytd": 26146,
+   "prev": 49560
+  },
+  {
+   "name": "FinTech",
+   "month": 3055,
+   "ytd": 15034,
+   "prev": 4244
+  },
+  {
+   "name": "Food",
+   "month": 2542,
+   "ytd": 41912,
+   "prev": 34165
+  },
+  {
+   "name": "Government",
+   "month": 745,
+   "ytd": 23794,
+   "prev": 308091
+  },
+  {
+   "name": "Health Care/Products",
+   "month": 7345,
+   "ytd": 45082,
+   "prev": 48557
+  },
+  {
+   "name": "Industrial Goods",
+   "month": 1267,
+   "ytd": 14775,
+   "prev": 18559
+  },
+  {
+   "name": "Insurance",
+   "month": 5711,
+   "ytd": 13921,
+   "prev": 5973
+  },
+  {
+   "name": "Legal",
+   "month": 0,
+   "ytd": 0,
+   "prev": 497
+  },
+  {
+   "name": "Media",
+   "month": 746,
+   "ytd": 6305,
+   "prev": 17163
+  },
+  {
+   "name": "Mining",
+   "month": 427,
+   "ytd": 2326,
+   "prev": 2659
+  },
+  {
+   "name": "Non-Profit",
+   "month": 4646,
+   "ytd": 22487,
+   "prev": 28696
+  },
+  {
+   "name": "Pharmaceutical",
+   "month": 1964,
+   "ytd": 18233,
+   "prev": 25808
+  },
+  {
+   "name": "Real Estate",
+   "month": 0,
+   "ytd": 932,
+   "prev": 2040
+  },
+  {
+   "name": "Retail",
+   "month": 2806,
+   "ytd": 20932,
+   "prev": 91954
+  },
+  {
+   "name": "Services",
+   "month": 3637,
+   "ytd": 39179,
+   "prev": 69089
+  },
+  {
+   "name": "Technology",
+   "month": 6949,
+   "ytd": 178450,
+   "prev": 153536
+  },
+  {
+   "name": "Telecommunications",
+   "month": 1054,
+   "ytd": 8665,
+   "prev": 38035
+  },
+  {
+   "name": "Transportation",
+   "month": 847,
+   "ytd": 45685,
+   "prev": 16777
+  },
+  {
+   "name": "Utility",
+   "month": 300,
+   "ytd": 1316,
+   "prev": 2872
+  },
+  {
+   "name": "Warehousing",
+   "month": 804,
+   "ytd": 21355,
+   "prev": 92512
+  }
+ ],
+ "reasons": [
+  {
+   "name": "Market/Economic Conditions",
+   "month": 25107,
+   "ytd": 155638
+  },
+  {
+   "name": "Artificial Intelligence",
+   "month": 20992,
+   "ytd": 142393
+  },
+  {
+   "name": "Closing",
+   "month": 10074,
+   "ytd": 119416
+  },
+  {
+   "name": "Restructuring",
+   "month": 8092,
+   "ytd": 93483
+  },
+  {
+   "name": "Contract Loss",
+   "month": 1104,
+   "ytd": 47632
+  },
+  {
+   "name": "Cost-Cutting",
+   "month": 943,
+   "ytd": 39049
+  },
+  {
+   "name": "Demand Downturn",
+   "month": 310,
+   "ytd": 21657
+  },
+  {
+   "name": "Voluntary Severance/Buyouts",
+   "month": 6000,
+   "ytd": 17919
+  },
+  {
+   "name": "Acquisition/Merger",
+   "month": 265,
+   "ytd": 17433
+  },
+  {
+   "name": "Bankruptcy",
+   "month": 0,
+   "ytd": 10818
+  },
+  {
+   "name": "Financial Loss",
+   "month": 431,
+   "ytd": 4814
+  },
+  {
+   "name": "Relocation (Domestic)",
+   "month": 176,
+   "ytd": 3895
+  },
+  {
+   "name": "Cattle Shortage",
+   "month": 0,
+   "ytd": 2500
+  },
+  {
+   "name": "No Reason Provided",
+   "month": 0,
+   "ytd": 2233
+  },
+  {
+   "name": "EV Tax Credit Expiration",
+   "month": 0,
+   "ytd": 2058
+  },
+  {
+   "name": "DOGE Downstream Impact",
+   "month": 0,
+   "ytd": 2000
+  },
+  {
+   "name": "Consolidation",
+   "month": 93,
+   "ytd": 1637
+  },
+  {
+   "name": "Federal Cuts/Shutdown",
+   "month": 73,
+   "ytd": 1529
+  },
+  {
+   "name": "Loss of Federal Contract",
+   "month": 820,
+   "ytd": 1383
+  },
+  {
+   "name": "Technological Update (automation)",
+   "month": 0,
+   "ytd": 1353
+  },
+  {
+   "name": "Natural Disaster",
+   "month": 77,
+   "ytd": 1009
+  },
+  {
+   "name": "Relocation (International)",
+   "month": 51,
+   "ytd": 737
+  },
+  {
+   "name": "Declining Medicare Memberships/Exiting Medicare Plans",
+   "month": 713,
+   "ytd": 713
+  },
+  {
+   "name": "Outsourcing",
+   "month": 0,
+   "ytd": 557
+  },
+  {
+   "name": "Tariffs",
+   "month": 0,
+   "ytd": 331
+  },
+  {
+   "name": "Government Regulations",
+   "month": 0,
+   "ytd": 148
+  },
+  {
+   "name": "Avian Flu",
+   "month": 0,
+   "ytd": 87
+  },
+  {
+   "name": "Legal Trouble",
+   "month": 0,
+   "ytd": 76
+  },
+  {
+   "name": "Technological Update (possibly AI)",
+   "month": 0,
+   "ytd": 12
+  }
+ ],
+ "monthly": [
+  108435,
+  48307,
+  60620,
+  83387,
+  97006,
+  45849,
+  33429,
+  52881,
+  43281,
+  43994,
+  75321
+ ],
+ "monthly_prev": [
+  49795,
+  172017,
+  275240,
+  105441,
+  93816,
+  47999,
+  62075,
+  85979,
+  54064,
+  153074,
+  71321,
+  35553
+ ]
+}

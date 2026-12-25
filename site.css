@@ -1,0 +1,39 @@
+/* Raza Ali: black, silver, blue. Shared by the home page and /market/. */
+@font-face{font-family:Archivo;src:url(assets/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{
+  color-scheme:dark;
+  --black:#050608;--ink:#0a0d13;--panel:#10151e;--navy:#0a1a38;--navy-2:#0f2550;
+  --blue:#4c8dff;--blue-deep:#1f5fe0;--ice:#b9d0ff;
+  --silver:#c9d0da;--silver-2:#e6e9ee;--grey:#8b95a4;--line:rgba(201,208,218,.16);
+  --text:#eef1f5;--text-2:#a9b2bf;
+  --pad:clamp(20px,5vw,72px);--gap:clamp(80px,11vw,160px)
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--black);color:var(--text);font:400 17px/1.6 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p,ul,ol,dl,dd,figure{margin:0;padding:0}ul,ol{list-style:none}
+h1,h2,h3{font-stretch:118%;font-weight:560;letter-spacing:-.025em;line-height:1.06;text-wrap:balance}
+h2{font-size:clamp(32px,4.6vw,60px)}h3{font-size:clamp(22px,2.3vw,30px);line-height:1.15}
+a{color:inherit}img,svg,canvas{display:block;max-width:100%}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:4px}
+::selection{background:var(--blue);color:#fff}
+.wrap{width:min(1280px,100% - 2*var(--pad));margin-inline:auto}
+.metal{background:linear-gradient(176deg,#fff 8%,#d5dbe4 38%,#87919f 62%,#dfe4eb 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.muted{color:var(--text-2)}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:12px;z-index:99;background:#fff;color:#000;padding:10px 16px}
+.btn{background:transparent;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 24px;border-radius:4px;border:1px solid transparent;font-weight:600;text-decoration:none;cursor:pointer;transition:background .2s,border-color .2s,color .2s}
+.btn.solid{background:var(--silver-2);color:#07090d}.btn.solid:hover{background:#fff}
+.btn.blue{background:var(--blue-deep);color:#fff}.btn.blue:hover{background:#3a77f2}
+.btn.line{border-color:rgba(201,208,218,.4)}.btn.line:hover{border-color:#fff;background:rgba(255,255,255,.06)}
+.nav{position:fixed;inset:0 0 auto;z-index:50;transition:background .3s,box-shadow .3s}
+.nav.on{background:rgba(5,6,8,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 0 var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:30px;height:68px}
+.nav a{text-decoration:none}.nav .me{font-weight:650;font-stretch:112%;margin-right:auto}
+.nav .l{color:var(--text-2);font-size:15.5px;padding:10px 0}.nav .l:hover,.nav .l[aria-current]{color:#fff}
+.nav .btn{min-height:42px;padding:0 18px;font-size:15.5px}
+.foot{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--grey);font-size:14.5px}
+.foot .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-between}
+.rise{opacity:0;transform:translateY(20px);transition:opacity .8s,transform .8s cubic-bezier(.2,.7,.2,1)}.rise.in,.nojs .rise{opacity:1;transform:none}
+@media(max-width:760px){body{font-size:16.5px}.nav .l{display:none}.nav .l.keep{display:block}.nav .wrap{gap:18px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}.rise{opacity:1;transform:none}}
