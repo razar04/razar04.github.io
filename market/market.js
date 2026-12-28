@@ -68,7 +68,7 @@ function run(d) {
   const soft = field('Software Development'), hands = fields.filter(f => f.now < 100).length, L = [];
   if (lowFire && lowHire) L.push(['If you have a job, it looks safer than the headlines suggest.', `About ${last('layoff_rate').toFixed(1)}% of workers are laid off in a month, compared with ${avg('layoff_rate', '2019').toFixed(1)}% in 2019. New jobless claims were ${num(last('claims'))} in the week ending ${date(when('claims'), { month: 'long', day: 'numeric' })}.`]);
   if (longer) L.push(["If you don't have a job, expect a longer search.", `The typical time spent looking is the longest since ${since('weeks_out', (a, b) => a >= b)}, and ${last('long_term_share').toFixed(0)}% of unemployed people have been looking for more than six months. Plan your savings around that.`]);
-  L.push([`${low[0].name} has the biggest hole to climb out of.`, `The five fields furthest below February 2020 are ${names(low.map(f => f.name))}. The five furthest above are ${names(top.map(f => f.name))}.`]);
+  L.push([`${low[0].name} has the biggest hole to climb out of.`, `Of the ${fields.length} corporate fields here, the five furthest below February 2020 are ${names(low.map(f => f.name))}. The five furthest above are ${names(top.map(f => f.name))}.`]);
   if (soft.yoy > p.us.yoy + 3) L.push(['Tech hiring is coming back, from a low base.', `Software postings are up ${soft.yoy.toFixed(0)}% in a year, against ${p.us.yoy.toFixed(0)}% for all US jobs. They're still ${Math.abs(soft.now - 100).toFixed(0)}% ${soft.now < 100 ? 'below' : 'above'} where they were in February 2020.`]);
   L.push(['AI is showing up in both layoffs and job ads.', `Employers named AI for ${num(C.ai_ytd)} announced cuts in ${Y}, ${(C.ai_ytd / C.ytd * 100).toFixed(0)}% of the total. Meanwhile ${p.ai_share.now.toFixed(1)}% of job ads mention AI, ${p.ai_share.now > p.ai_share.year_ago ? 'up' : 'down'} from ${p.ai_share.year_ago.toFixed(1)}% a year earlier.`]);
   L.push(['Big hiring announcements are mostly holiday jobs.', `Employers announced plans to hire ${num(C.hiring_ytd)} people in ${Y}, but ${(C.hiring_seasonal / C.hiring_ytd * 100).toFixed(0)}% of those are seasonal.`]);
@@ -105,7 +105,7 @@ function run(d) {
       : ["Still in a hole, and not climbing fast.", 'Expect a slow search. Widen it: look at nearby fields that use the same skills, and at companies outside your usual industry.'];
     const near = [...new Set(GROUPS.filter(g => g.includes(f.name)).flat())].map(field).filter(x => x && x !== f && x.now > f.now + 5).sort((a, b) => b.now - a.now).slice(0, 4);
     const dl = el('dl'), add = (a, b) => dl.append(el('div', {}, el('dt', { text: a }), el('dd', { text: b })));
-    add('Rank among all fields', `${rank} of ${fields.length}`); add('Past 3 months', sign(f.q, 1)); add('Past year', sign(f.yoy, 1));
+    add('Rank among corporate fields', `${rank} of ${fields.length}`); add('Past 3 months', sign(f.q, 1)); add('Past year', sign(f.yoy, 1));
     if (f.wage != null) add('Advertised pay, past year', sign(f.wage, 1));
     if (st) add(`${STATES[st.name]}, all jobs`, `${Math.round(st.now)} (${sign(st.yoy, 0)} past year)`);
     const out = [el('h3', { text: title }), el('p', { text: `${f.name} has ${gap}. Postings ${pace}.` }), el('p', { text: advice }), dl];

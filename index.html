@@ -94,7 +94,7 @@
 
 <main id="top">
 <section class="hero">
-  <canvas id="surface" role="img" aria-label="A 3D surface drawn from US job postings in 47 fields, February 2020 to today. Fields rise and fall like terrain."></canvas>
+  <canvas id="surface" role="img" aria-label="A 3D surface drawn from US job postings by corporate field, February 2020 to today. Fields rise and fall like terrain."></canvas>
   <div class="wrap top">
     <h1 class="metal">Raza Ali</h1>
     <div class="say">
@@ -169,10 +169,10 @@
 </div></section>
 
 <section class="mkt" id="market"><div class="wrap">
-  <div class="top rise"><h2>Where the jobs are.</h2><p>I'm in this job market too, so I built a dashboard to see what it's really doing: who's hiring, who's cutting, and how each field is holding up. Anyone can use it.</p></div>
+  <div class="top rise"><h2>Where the jobs are.</h2><p>I'm in this job market too, so I built a dashboard to see what it's really doing: who's hiring, who's cutting, and how each corporate field is holding up. Anyone can use it.</p></div>
   <div class="live rise">
-    <ul class="nums" id="nums"><li><b>47</b><span>fields tracked against their pre-pandemic level</span></li></ul>
-    <div class="chart"><h3 id="ct">Job postings compared with February 2020</h3><ul id="mini"></ul></div>
+    <ul class="nums" id="nums"><li><b>20</b><span>corporate fields tracked against their pre-pandemic level</span></li></ul>
+    <div class="chart"><h3 id="ct">Corporate job postings compared with February 2020</h3><ul id="mini"></ul></div>
   </div>
   <div class="do"><a class="btn blue" href="market/">Open the dashboard</a><a class="btn line" href="https://github.com/razar04/razar04.github.io/blob/main/scripts/update_data.py">See the code</a><span id="fresh"></span></div>
 </div></section>
@@ -222,13 +222,13 @@ const day=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'long',day:'
 fetch('market/data/market.json').then(r=>r.json()).then(d=>{
   const p=d.postings,F=d.fred,last=k=>F[k][F[k].length-1][1],yr=k=>F[k].find(x=>x[0]===(+F[k].at(-1)[0].slice(0,4)-1)+F[k].at(-1)[0].slice(4))?.[1];
   startSurface($('surface'),p,$('pick'));
-  $('cap').textContent=`This is real data: US job postings in ${p.fields.length} fields, February 2020 to ${day(p.date)}. ${matchMedia("(hover:hover)").matches?"Move your cursor":"Tap"} to explore.`;
+  $('cap').textContent=`This is real data: US job postings in ${p.fields.length} corporate fields, February 2020 to ${day(p.date)}. ${matchMedia("(hover:hover)").matches?"Move your cursor":"Tap"} to explore.`;
   const w=yr('weeks_out'),now=last('weeks_out'),tech=p.fields.find(f=>f.name==='Software Development'),low=p.fields.at(-1);
   $('nums').replaceChildren(
     row(last('layoff_rate').toFixed(1)+'%','of workers laid off in a month'+(last('layoff_rate')<1.21?', lower than before the pandemic':'')),
     row(now.toFixed(1),'weeks is the typical time out of work'+(w?`, ${now>w?'up':'down'} from ${w.toFixed(1)} a year ago`:'')),
     row((tech.yoy>0?'+':'')+Math.round(tech.yoy)+'%','change in software job postings over the past year'),
-    row(Math.round(low.now-100)+'%',`${low.name}: the furthest below its pre-pandemic level of any field`));
+    row(Math.round(low.now-100)+'%',`${low.name}: the furthest below its pre-pandemic level of any corporate field`));
   const pick=[...p.fields.slice(0,5),...p.fields.slice(-5)],m=Math.max(...pick.map(f=>Math.abs(f.now-100)));
   $('mini').replaceChildren(...pick.map(f=>{const v=f.now-100,li=document.createElement('li'),n=document.createElement('span'),t=document.createElement('div'),i=document.createElement('i'),e=document.createElement('em');
     n.textContent=f.name.replace('IT Infrastructure, Operations & Support','IT support').replace('IT Systems & Solutions','IT systems').replace('Personal Care & Home Health','Home health care').replace(' Engineering',' eng.').replace('Physicians','Doctors');

@@ -4,7 +4,7 @@ function startSurface(canvas, postings, label) {
   const fields = postings.fields, step = 2;                       // every second week is plenty of detail
   const rows = fields.map(f => ({ name: f.name, now: f.now, v: f.series.filter((_, i) => (f.series.length - 1 - i) % step === 0) }));
   const n = rows.length, cols = rows[0].v.length;
-  const tour = ['Software Development', 'Physicians & Surgeons', 'Data & Analytics', 'Mechanical Engineering', 'Sales', 'Marketing', 'Nursing']
+  const tour = ['Software Development', 'Mechanical Engineering', 'Data & Analytics', 'Banking & Finance', 'Sales', 'Marketing', 'Human Resources']
     .map(t => rows.findIndex(r => r.name === t)).filter(i => i >= 0);
   let W, H, hot = tour[0] ?? 0, grow = still ? 1 : 0, pointer = false, turn = 0, raf = 0, visible = true;
 

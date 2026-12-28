@@ -62,6 +62,17 @@ def fred(series):
 
 
 # ---------- Indeed Hiring Lab ----------
+# Only fields that are mainly office or professional jobs inside companies.
+# Left out: medical, legal, education, trades, retail, food, driving and similar work.
+CORPORATE = [
+    "Software Development", "IT Systems & Solutions", "IT Infrastructure, Operations & Support", "Data & Analytics",
+    "Project Management", "Management", "Banking & Finance", "Accounting",
+    "Insurance", "Human Resources", "Administrative Assistance", "Marketing",
+    "Media & Communications", "Sales", "Customer Service", "Logistic Support",
+    "Mechanical Engineering", "Electrical Engineering", "Industrial Engineering", "Civil Engineering",
+]
+
+
 def weekly(points):
     """Keep one reading every 7 days, counting back from the latest."""
     points.sort()
@@ -90,6 +101,8 @@ def pct(now, then):
 def postings():
     total, new = collections.defaultdict(list), collections.defaultdict(list)
     for r in lab("job_postings_tracker", "US/job_postings_by_sector_US.csv"):
+        if r["display_name"] not in CORPORATE:
+            continue
         target = total if r["variable"] == "total postings" else new
         target[r["display_name"]].append((r["date"], float(r["indeed_job_postings_index"])))
     us = [(r["date"], float(r["indeed_job_postings_index_SA"]))
@@ -237,7 +250,7 @@ def validate(d):
     check("Unemployment rate is plausible", 2 < f["unemployment"][-1][1] < 20, f["unemployment"][-1])
     check("Openings are in thousands", 2000 < f["openings"][-1][1] < 20000, f["openings"][-1])
     check("Postings start at 100 in February 2020", all(abs(x["series"][0] - 100) < 12 for x in p["fields"]), "")
-    check("At least 40 fields, each with every week filled", len(p["fields"]) >= 40 and all(len(x["series"]) == len(p["dates"]) for x in p["fields"]), len(p["fields"]))
+    check("Every corporate field found, with every week filled", {x["name"] for x in p["fields"]} == set(CORPORATE) and all(len(x["series"]) == len(p["dates"]) for x in p["fields"]), len(p["fields"]))
     check("Postings are less than 45 days old", (TODAY.date() - dt.date.fromisoformat(p["date"])).days < 45, p["date"])
     check("All 50 states and DC present", len(p["states"]) == 51, len(p["states"]))
     check("At least 40 company boards answered", len(b["companies"]) >= 40, len(b["companies"]))
