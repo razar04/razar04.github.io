@@ -329,12 +329,13 @@ async function shareCard(slug, t) {
   x.fillStyle = t.fg; x.font = `700 30px ${t.body}`; x.fillText(t.brand, 64, 76);
   x.fillStyle = t.muted; x.font = `400 24px ${t.body}`; x.textAlign = 'right'; x.fillText(`US, 8 weeks to ${date(MK.meta.through, { month: 'short', day: 'numeric', year: 'numeric' })}`, 1136, 76); x.textAlign = 'left';
   x.fillStyle = t.accent; x.font = `600 30px ${t.body}`; x.fillText(f.name, 64, 160);
-  x.fillStyle = t.fg; x.font = `${t.headWeight || 600} 46px ${t.head}`;
-  const end = wrapText(x, v.headline, 64, 224, 650, 54);
+  /* fixed bands so nothing can collide: headline down to 358 (four lines), numbers 440 to 474, holiday note from 526, footer 594 */
+  x.fillStyle = t.fg; x.font = `${t.headWeight || 600} 40px ${t.head}`;
+  wrapText(x, v.headline, 64, 214, 660, 48);
   [[pct(v.m.yoy), 'new ads, past year'], [pct(v.m.q), 'past 3 months'], [pct(v.all.yoy), 'all jobs, past year']].forEach(([a, b], i) => {
     const px = 64 + i * 222;
-    x.fillStyle = t.fg; x.font = `600 52px ${t.head}`; x.fillText(a, px, Math.max(end + 110, 420));
-    x.fillStyle = t.muted; x.font = `400 21px ${t.body}`; x.fillText(b, px, Math.max(end + 110, 420) + 34);
+    x.fillStyle = t.fg; x.font = `600 52px ${t.head}`; x.fillText(a, px, 440);
+    x.fillStyle = t.muted; x.font = `400 21px ${t.body}`; x.fillText(b, px, 474);
   });
   const lines = [[roll(MK.series.all.new).slice(-105), t.muted, 3], [roll(MK.series[slug].new).slice(-105), t.accent, 5]];
   const vals = lines.flatMap(([a]) => a.map(q => q / a[0])), lo = Math.min(...vals), hi = Math.max(...vals);
@@ -344,8 +345,8 @@ async function shareCard(slug, t) {
     x.stroke();
   }
   x.fillStyle = t.muted; x.font = `400 20px ${t.body}`; x.fillText('Last 2 years. Colour: this field. Grey: all jobs.', 760, 480);
-  if (v.holiday) wrapText(x, v.holiday, 64, 534, 1072, 24);
-  x.fillText('Job ads are not hires. Data: Indeed Hiring Lab (CC BY 4.0), seasonally adjusted.', 64, 590);
+  if (v.holiday) wrapText(x, v.holiday, 64, 526, 1072, 26);
+  x.fillText('Job ads are not hires. Data: Indeed Hiring Lab (CC BY 4.0), seasonally adjusted.', 64, 594);
   return c;
 }
 function shareSheet(slug, theme) {
@@ -512,5 +513,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };
