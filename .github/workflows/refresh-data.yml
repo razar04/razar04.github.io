@@ -1,22 +1,52 @@
-name: Refresh job market data
+name: Refresh data and publish
+
+# Needs, once, in the repository on GitHub: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+# The full set of jobs (market/data/all/) is built here and published, but never committed: it is too big for git
+# history. The last set that passed the tests is kept in the Actions cache. With no set at all, nothing is
+# published and the site stays as it is.
+
 on:
   schedule:
-    - cron: "17 11 * * 1,4"   # Mondays and Thursdays
+    - cron: "17 11 * * 1,4"          # Mondays and Thursdays: market figures, then all jobs
+    - cron: "17 11 * * 0,2,3,5,6"    # other days: all jobs only
+  push:
+    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: write
   pages: write
-concurrency: refresh-data
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
-  refresh:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 scripts/update_data.py
-      - name: Save the new data
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Refresh the market figures
+        id: market
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 11 * * 1,4'
+        continue-on-error: true
+        run: python3 scripts/update_data.py
+      - name: Put back the last good figures
+        if: steps.market.outcome == 'failure'
+        run: git checkout -- market/data    # it writes several files in turn, so a failure can leave a mix
+      - name: Save the new market figures
+        if: steps.market.outcome == 'success'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -24,4 +54,54 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "Refresh job market data"
           git push
-          gh api -X POST "repos/${{ github.repository }}/pages/builds"
+
+      - name: Bring back the last good set of jobs
+        uses: actions/cache/restore@v6
+        with:
+          path: market/data/all
+          key: open-jobs-${{ github.run_id }}
+          restore-keys: open-jobs-
+      - name: Build all the jobs
+        id: jobs
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          pip install --disable-pip-version-check duckdb==2.0.1
+          python3 scripts/open_jobs.py
+      - name: Clear anything half built
+        run: |
+          rm -rf market/data/all.new
+          if [ -d market/data/all ]; then rm -rf market/data/all.old
+          elif [ -d market/data/all.old ]; then mv market/data/all.old market/data/all
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Require the full set of jobs
+        run: |
+          test -f market/data/all/index.json || { echo "::error::No full set of jobs. The site is left as it is."; exit 1; }
+      - name: Check the page and the jobs before publishing
+        run: node --test
+      - name: Keep this set for next time
+        if: steps.jobs.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: market/data/all
+          key: open-jobs-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Gather the website
+        run: |
+          mkdir _site
+          git ls-files -z -- . ':(exclude).github' ':(exclude)scripts' ':(exclude)tests' ':(exclude)README.md' | xargs -0 cp --parents -t _site
+          cp -r market/data/all _site/market/data/all
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Report a failed refresh
+        if: steps.market.outcome == 'failure' || steps.jobs.outcome == 'failure'
+        run: |
+          echo "::error::A refresh failed. The site was published with the last good data."
+          exit 1
