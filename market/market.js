@@ -389,6 +389,12 @@ function headToHead(a, b) {
 function rolesSection(slug) {
   const sc = state(), sec = h('section', { class: 'sec', id: 'roles' });
   const heading = () => h('h3', { text: 'Posted in the last 30 days', 'data-f': 'roles-title', tabindex: '-1' });
+  /* follows the place chosen above the list */
+  const wider = place => {
+    const x = C.searchLinks(slug, place, sc);
+    const to = (site, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: site, 'data-f': `roles-${site.toLowerCase()}`, 'aria-label': `Search ${site} for ${x.what} jobs, ${x.where} (opens in a new tab)` });
+    return h('p', { class: 'wider' }, `Search \u201c${x.what}\u201d jobs:`, h('span', {}, to('Indeed', x.indeed), to('LinkedIn', x.linkedin)));
+  };
   const draw = () => keepFocus(sec, fill);
   function fill() {
     const status = C.rolesState(slug);
@@ -396,7 +402,7 @@ function rolesSection(slug) {
       const retry = () => { C.loadRoles(slug).then(() => { drawOpening(); drawSide(); }); draw(); };
       return sec.replaceChildren(heading(), status === 'failed'
         ? h('p', { class: 'empty', role: 'alert' }, 'The list of roles didn\u2019t load. ', h('button', { type: 'button', class: 'more', 'data-f': 'roles-retry', text: 'Try again', onclick: retry }))
-        : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }));
+        : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }), wider('all'));
     }
     const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']];
     const found = C.spread(C.openings(slug, { place: ui.place, state: sc }));
@@ -413,6 +419,7 @@ function rolesSection(slug) {
       found.length ? h('ul', { class: 'roles' }, found.slice(0, ui.more ? 30 : 3).map(item))
         : h('p', { class: 'empty', text: ui.place === 'state' ? `None of the tracked employers named ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.' }),
       found.length > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: ui.more ? 'Show fewer' : found.length > 30 ? 'See 30 of them' : `See all ${found.length}`, onclick: () => { ui.more = !ui.more; draw(); } }) : null,
+      wider(ui.place),
       h('p', { class: 'small', text: `${MK.openings.answered} mostly tech employers, read ${date(MK.openings.fetched.slice(0, 10))}. Sorted into fields by job title.` }),
       h('button', { type: 'button', class: 'more', 'data-f': 'roles-employers', text: 'See all employers', onclick: () => openSection('employers') })].filter(Boolean));
   }

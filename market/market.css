@@ -373,6 +373,9 @@ details.tbl>div{max-height:240px;overflow:auto}
 .app{padding-bottom:48px}
 #compare{scroll-margin-top:80px}
 .roles li>div{padding:10px 0;border-top:1px solid var(--line)}
+.wider{display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;font-size:13.5px;color:var(--ink2);margin:10px 0 2px;border-top:1px solid var(--line);padding-top:8px}
+.wider span{display:flex;column-gap:14px}
+.wider a{display:inline-block;color:var(--accent);font-weight:600;padding:6px 0}
 .pay{font-size:13.5px;color:var(--ink2);margin-top:10px}
 
 /* ---------- supporting sections ---------- */

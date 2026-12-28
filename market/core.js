@@ -136,6 +136,24 @@ function openings(slug, { days = 30, place = 'all', state = '', level = 'any', a
   return group(ads(slug).filter(r => age(r.date) <= days && r.date > after && LEVELS[level](r.lv)
     && (place === 'all' || (place === 'state' ? r.states.includes(state) : r.remote === 1))));
 }
+/* The tracked employers are a small slice, so each field also links to the big job sites' own search.
+   Only the job words and the place go in the address. */
+const SEARCH = {
+  data: 'data analyst', software: 'software developer', itsys: 'systems analyst', itops: 'IT support', pm: 'project manager',
+  mgmt: 'operations manager', finance: 'finance', accounting: 'accountant', insurance: 'insurance', hr: 'human resources',
+  admin: 'administrative assistant', marketing: 'marketing', media: 'communications', sales: 'sales', service: 'customer service',
+  logistics: 'supply chain', mecheng: 'mechanical engineer', eleceng: 'electrical engineer', indeng: 'industrial engineer', civeng: 'civil engineer',
+};
+function searchLinks(slug, place = 'all', state = '') {
+  const what = SEARCH[slug], remote = place === 'remote';
+  const named = place === 'state' ? (state === 'dc' ? 'Washington, DC' : stateName(state)) : '';
+  const at = (base, params) => `${base}?${new URLSearchParams(params)}`;
+  return {
+    what, where: remote ? 'remote' : named || 'the US',
+    indeed: at('https://www.indeed.com/jobs', { q: what, l: remote ? 'Remote' : named || 'United States' }),
+    linkedin: at('https://www.linkedin.com/jobs/search/', { keywords: what, location: named ? `${named}, United States` : 'United States', ...(remote ? { f_WT: '2' } : {}) }),
+  };
+}
 const counts = (slug, state, days = 30) => ({
   all: openings(slug, { days }).length, state: state ? openings(slug, { days, place: 'state', state }).length : 0, remote: openings(slug, { days, place: 'remote' }).length,
 });
@@ -513,5 +531,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, searchLinks, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };
