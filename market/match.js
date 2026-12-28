@@ -7,7 +7,7 @@ window.matcher = (() => {
 /* named: phrases that clearly name work in the field. related: words that only point towards it. */
 const FIELDS = {
   data: {
-    named: 'data analyst, data analytic, data scientist, data science, business intelligence, bi analyst, bi developer, analytic engineer, analytic manager, analytic lead, data engineer, data engineering, statistician, insight analyst, reporting analyst, decision scientist, marketing analyst, web analyst, quantitative analyst, data visualization, head of analytic, head of data, director of analytic, director of data',
+    named: 'data analyst, data analytic, data scientist, data science, business intelligence, bi analyst, bi developer, analytic engineer, analytic manager, analytic lead, data engineer, data engineering, statistician, insight analyst, reporting analyst, decision scientist, web analyst, quantitative analyst, data visualization, head of analytic, head of data, director of analytic, director of data',
     related: 'analytic, data, insight, reporting, dashboard, sql, tableau, power bi, forecasting model, experimentation, a/b test, metric, statistical',
   },
   software: {
@@ -59,7 +59,7 @@ const FIELDS = {
     related: 'communication, content, editorial, press, media, video, storytelling, newsletter, internal communication',
   },
   sales: {
-    named: 'sales, salesperson, account executive, sales representative, sales associate, sales manager, business development, sales development representative, business development representative, account manager, partnership manager, sales director, sales consultant, retail associate',
+    named: 'sales, salesperson, account executive, sales representative, sales associate, sales manager, business development, sales development representative, business development representative, account manager, partnership manager, sales director, sales consultant, business developer, retail associate',
     related: 'quota, pipeline, prospecting, closing deal, revenue target, upsell, renewal, partnership, client acquisition, cold call',
   },
   service: {
@@ -79,7 +79,7 @@ const FIELDS = {
     related: 'circuit, pcb, fpga, rf, embedded hardware, plc, power system, wiring, schematic',
   },
   indeng: {
-    named: 'industrial engineer, process engineer, manufacturing engineer, system engineer, quality engineer, continuous improvement, lean manufacturing, production engineer, six sigma',
+    named: 'industrial engineer, process engineer, manufacturing engineer, quality engineer, continuous improvement, lean manufacturing, production engineer, six sigma',
     related: 'manufacturing, production line, lean, process improvement, quality control, quality assurance, factory, throughput',
   },
   civeng: {
@@ -91,6 +91,8 @@ const FIELDS = {
 /* phrases that honestly belong to more than one field, best first. None of them is ever "strong". */
 const SHARED = [
   ['business analyst', ['itsys', 'data', 'pm']],
+  ['system engineer', ['indeng', 'itops', 'itsys'], 'This title is used for both IT and industrial work.'],
+  ['marketing analyst', ['data', 'marketing']],
   ['operation analyst, business operation analyst', ['data', 'pm', 'logistics']],
   ['business operation, strategy and operation, strategic operation', ['pm', 'mgmt', 'admin']],
   ['chief of staff', ['pm', 'admin', 'mgmt']],

@@ -32,11 +32,17 @@ test('work outside the 20 fields gets no suggestion', () => {
 });
 
 test('words that only point towards a field are never called a clear match', () => {
-  for (const title of ['Product Manager', 'Business Analyst', 'Consultant', 'Coordinator', 'Operations Manager', 'Manager']) {
+  for (const title of ['Product Manager', 'Business Analyst', 'Systems Engineer', 'Marketing Analyst', 'Consultant', 'Coordinator', 'Operations Manager', 'Manager']) {
     const r = look(title);
     assert.strictEqual(r.clear, null, `${title}: ${r.clear}`);
     assert.ok(r.items.length, title);
   }
+});
+
+test('duties settle a title that two kinds of work share', () => {
+  const r = look('Systems Engineer', 'I patch Windows servers and troubleshoot network outages.');
+  assert.strictEqual(r.slugs[0], 'itops', r.slugs.join());
+  assert.strictEqual(look('Business Developer').slugs[0], 'sales');
 });
 
 test('field names, part of a name and an empty box all still work', () => {
