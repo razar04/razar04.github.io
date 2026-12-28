@@ -8,7 +8,8 @@ My portfolio, and a US job market dashboard at [/market/](https://razar04.github
 - `.github/workflows/refresh-data.yml`: runs that script every Monday and Thursday.
 - Fields are limited to corporate work. The list is `CORPORATE` in the script.
 - `market/data/challenger.json`: announced layoffs, updated by hand from the monthly Challenger, Gray & Christmas report.
+- `market/data/reports.json`: true unemployment (monthly), applications per hire (twice a year) and tech layoffs, updated by hand from published reports.
 
 Run it yourself: `python3 scripts/update_data.py`, then `python3 -m http.server`.
 
-Data: Indeed Hiring Lab (CC BY 4.0), FRED, Challenger, Gray & Christmas, and public company job boards. Built with Claude.
+Data: Indeed Hiring Lab (CC BY 4.0), FRED, Challenger, Gray & Christmas, the Ludwig Institute for Shared Economic Prosperity, Greenhouse, Layoffs.fyi, and public company job boards. Built with Claude.

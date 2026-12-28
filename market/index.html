@@ -53,11 +53,15 @@ details{margin-top:22px;border-top:1px solid var(--line)}summary{cursor:pointer;
 #bad{display:none;padding:20px;background:#3a1620;border-radius:4px;margin-top:24px}
 @media(max-width:1000px){.kpi{grid-template-columns:repeat(2,1fr)}.kpi li{border-left:0;padding-left:0;border-top:1px solid rgba(185,208,255,.22)}.kpi li:nth-child(-n+2){border-top:0}.kpi li:last-child{grid-column:1/-1}.kpi span{min-height:0}.out,.two,.learn{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.hb li{grid-template-columns:minmax(0,8.2em) 1fr 4.4em;gap:8px;font-size:14.5px}.tiles{gap:3px}.tiles small{display:none}td .m{display:none}table{font-size:15px}th,td{padding:11px 6px}}
+.year{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,2.4vw,36px);margin-top:clamp(28px,3vw,44px)}.year li{border-top:3px solid #3a4657;padding-top:18px}.year li.on{border-color:var(--blue)}.year span{color:var(--text-2);font-size:15.5px}.year h3{font-size:24px;letter-spacing:-.015em;margin-top:2px}.year p{color:var(--text-2);margin-top:8px}.year .on span{color:#8fb6ff}
+.nav a{white-space:nowrap}@media(max-width:1023px){.nav a.l{display:none}}
+.say{color:#c4d0e4;margin-top:18px;font-size:16.5px}.hb.wide li{grid-template-columns:minmax(0,13em) 1fr 3.6em}
+@media(max-width:1000px){.year{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.year{grid-template-columns:minmax(0,1fr)}.hb.wide li{grid-template-columns:minmax(0,9.4em) 1fr 3.4em}}
 </style>
 </head>
 <body>
 <a class="skip" href="#field">Skip to your field</a>
-<nav class="nav" aria-label="Main"><div class="wrap"><a class="me" href="../">Raza Ali</a><a class="l" href="#field">Your field</a><a class="l" href="#cuts">Layoffs</a><a class="l" href="#hiring">Who's hiring</a><a class="l" href="#where">Where</a><a class="btn line" href="../">Back to site</a></div></nav>
+<nav class="nav" aria-label="Main"><div class="wrap"><a class="me" href="../">Raza Ali</a><a class="l" href="#field">Your field</a><a class="l" href="#timing">When to apply</a><a class="l" href="#odds">Competition</a><a class="l" href="#cuts">Layoffs</a><a class="l" href="#hiring">Who's hiring</a><a class="l" href="#where">Where</a><a class="btn line" href="../">Back to site</a></div></nav>
 <main>
 <header class="head"><div class="wrap">
   <h1 class="metal" id="h1">The US job market</h1>
@@ -67,6 +71,13 @@ details{margin-top:22px;border-top:1px solid var(--line)}summary{cursor:pointer;
 </div></header>
 
 <section><div class="wrap"><h2>What it adds up to</h2><ul class="learn" id="learn"></ul></div></section>
+
+<section id="true" style="background:#0a0d13"><div class="wrap">
+  <h2 id="uh"></h2><p class="sub" id="us"></p>
+  <div class="two"><div class="panel"><h3>Three ways to count unemployment</h3><ul class="hb wide" id="u1"></ul><p class="say" id="u1s"></p></div>
+  <div class="panel"><h3>The same gap for people with degrees</h3><ul class="hb wide" id="u2"></ul><p class="say" id="u2s"></p></div></div>
+  <p class="src" id="s4"></p>
+</div></section>
 
 <section class="field" id="field"><div class="wrap">
   <h2>How is your field doing?</h2><p class="sub">Pick your corporate field and state. An index of 100 means the same number of job postings as February 2020, just before the pandemic.</p>
@@ -80,6 +91,24 @@ details{margin-top:22px;border-top:1px solid var(--line)}summary{cursor:pointer;
   <h2>Every corporate field on one page</h2><p class="sub">Right means more jobs than before the pandemic. Up means growing faster over the past year. Select a dot to load that field above.</p>
   <div class="panel" style="margin-top:28px"><svg class="plot" id="quad" height="560" role="group" aria-label="Corporate fields by job postings level and one-year growth"></svg></div>
   <details><summary>See all fields as a table</summary><div class="scroll"><table id="ft"><thead><tr><th>Field</th><th>vs Feb 2020</th><th>Past year</th><th>Past 3 months</th></tr></thead><tbody></tbody></table></div></details>
+</div></section>
+
+<section id="timing" style="background:#0a0d13"><div class="wrap">
+  <h2>When to apply, and when to prepare</h2><p class="sub" id="ts"></p>
+  <div class="two"><div class="panel"><h3>New hires, compared with an average month</h3><svg class="plot" id="mh" height="280"></svg></div>
+  <div class="panel"><h3>Job openings, compared with an average month</h3><svg class="plot" id="mo" height="280"></svg></div></div>
+  <ul class="year" id="year"></ul>
+  <p class="src" id="s5"></p>
+</div></section>
+
+<section id="odds"><div class="wrap">
+  <h2 id="oh"></h2><p class="sub" id="os"></p>
+  <div class="two"><div class="panel"><h3>What happens to 1,000 applications</h3><ul class="hb wide" id="o1"></ul><p class="say" id="o1s"></p></div>
+  <div class="panel"><h3>Applications behind each hire, by how the person got in</h3><ul class="hb wide" id="o2"></ul><p class="say" id="o2s"></p></div>
+  <div class="panel"><h3>Unemployed people for every corporate opening</h3><svg class="plot" id="o3" height="240"></svg><p class="say" id="o3s"></p></div>
+  <div class="panel"><h3>Share of unemployed people who have a degree</h3><svg class="plot" id="o4" height="240"></svg><p class="say" id="o4s"></p></div></div>
+  <p class="sub" id="ob" style="margin-top:36px"></p>
+  <p class="src" id="s6"></p>
 </div></section>
 
 <section id="cuts" style="background:#0a0d13"><div class="wrap">
@@ -106,12 +135,14 @@ details{margin-top:22px;border-top:1px solid var(--line)}summary{cursor:pointer;
 <section class="about"><div class="wrap"><h2>How this was built</h2><p class="sub">A Python script pulls public data and runs a set of checks. If any check fails, the page keeps its last good numbers. I built it with Claude. <a href="https://github.com/razar04/razar04.github.io/blob/main/scripts/update_data.py">Read the code</a>.</p>
   <div class="two"><div><h3>Checks passed on the last run</h3><ul id="checks"></ul></div><div><h3>What to keep in mind</h3><ul>
     <li>Fields cover corporate work only. Medical, legal, teaching, trades, retail and similar jobs are left out. National, state and layoff totals still include every kind of job.</li>
+    <li>The timing charts cover three sectors where most corporate jobs sit: professional and business services, finance and information. The first one also includes temp agencies and building services. A hire counts in the month someone starts, so the interviews came earlier.</li>
+    <li>True unemployment and applications per hire come from published reports. I update them by hand.</li>
     <li>Postings count job ads, not hires. A company can advertise and not fill the role.</li>
     <li>Announced layoffs are plans. Some never happen, and many smaller cuts are never announced.</li>
     <li>The company list is about 60 mostly tech employers whose job boards are public. It isn't the whole market.</li>
     <li>Roles are sorted by job title, so some land in the wrong group.</li>
     <li>The suggestions are general, not career advice for your situation.</li>
-    <li>Sources: <a href="https://github.com/hiring-lab">Indeed Hiring Lab</a> (CC BY 4.0), <a href="https://fred.stlouisfed.org">FRED</a> (Bureau of Labor Statistics and Department of Labor data), <a id="cg">Challenger, Gray &amp; Christmas</a>, and company job boards.</li></ul></div></div>
+    <li>Sources: <a href="https://github.com/hiring-lab">Indeed Hiring Lab</a> (CC BY 4.0), <a href="https://fred.stlouisfed.org">FRED</a> (Bureau of Labor Statistics and Department of Labor data), <a id="cg">Challenger, Gray &amp; Christmas</a>, <a id="lg">Ludwig Institute</a>, <a id="gg">Greenhouse</a>, <a id="fg">Layoffs.fyi</a>, and company job boards.</li></ul></div></div>
 </div></section>
 </main>
 <footer class="foot"><div class="wrap"><span>Built by <a href="../">Raza Ali</a></span><span id="built"></span></div></footer>

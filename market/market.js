@@ -72,6 +72,10 @@ function run(d) {
   if (soft.yoy > p.us.yoy + 3) L.push(['Tech hiring is coming back, from a low base.', `Software postings are up ${soft.yoy.toFixed(0)}% in a year, against ${p.us.yoy.toFixed(0)}% for all US jobs. They're still ${Math.abs(soft.now - 100).toFixed(0)}% ${soft.now < 100 ? 'below' : 'above'} where they were in February 2020.`]);
   L.push(['AI is showing up in both layoffs and job ads.', `Employers named AI for ${num(C.ai_ytd)} announced cuts in ${Y}, ${(C.ai_ytd / C.ytd * 100).toFixed(0)}% of the total. Meanwhile ${p.ai_share.now.toFixed(1)}% of job ads mention AI, ${p.ai_share.now > p.ai_share.year_ago ? 'up' : 'down'} from ${p.ai_share.year_ago.toFixed(1)}% a year earlier.`]);
   L.push(['Big hiring announcements are mostly holiday jobs.', `Employers announced plans to hire ${num(C.hiring_ytd)} people in ${Y}, but ${(C.hiring_seasonal / C.hiring_ytd * 100).toFixed(0)}% of those are seasonal.`]);
+  const T = d.timing, R = d.reports, A = R.applications, MON = [...Array(12)].map((_, i) => new Date(2026, i).toLocaleDateString('en-US', { month: 'long' }));
+  const slow = T.hires[10].avg < 0 && T.hires[11].avg < 0, ref = A.per_hire.Referral, brd = A.per_hire['Job board'], ab = v => `${Math.abs(v).toFixed(0)}%`, way = v => `${ab(v)} ${v < 0 ? 'below' : 'above'} average`;
+  if (slow) L.push(['Use November and December to get ready.', `Corporate hiring usually runs ${way(T.hires[11].avg)} in December, the slowest point of the year. Openings pick up again in January, so have your resume and references ready before then.`]);
+  L.push(['A referral beats a stack of applications.', `Employers get about ${Math.round(brd)} applications for every person they hire from a job board, and ${Math.round(ref)} for every person they hire through a referral.`]);
   $('learn').replaceChildren(...L.map(([a, b]) => el('li', {}, el('h3', { text: a }), el('p', { text: b }))));
 
   /* ---------- your field ---------- */
@@ -147,8 +151,71 @@ function run(d) {
   }
   $('ft').tBodies[0].append(...fields.map(f => el('tr', {}, el('td', { text: f.name }), el('td', { text: sign(f.now - 100, 0) }), el('td', { text: sign(f.yoy, 1) }), el('td', { text: sign(f.q, 1) }))));
 
+  const bar = (n, w, v, prev) => { const t = el('div', { class: 't' }, el('i', { style: `width:${w}%` })); if (prev != null) t.append(el('u', { style: `left:min(${prev}%,calc(100% - 3px))` })); return el('li', {}, el('span', { text: n }), t, el('em', { text: v })); };
+
+  /* ---------- true unemployment ---------- */
+  const U = R.true_unemployment, at = k => (F[k].find(x => x[0] === U.month) || F[k].at(-1))[1], one = v => v.toFixed(1) + '%', um = month(U.month);
+  $('uh').textContent = `Official unemployment is ${one(at('unemployment'))}. The "true" rate is ${one(U.all)}.`;
+  $('us').textContent = `The official rate only counts people with no job who looked for one in the past four weeks. Work one hour a week and you count as employed. Two other measures try to show who is really struggling. All figures are for ${um}.`;
+  const rows = (id, l) => { const top = Math.max(...l.map(x => x[1])); $(id).replaceChildren(...l.map(([n, v, f]) => bar(n, v / top * 100, f))); };
+  rows('u1', [['Official rate', at('unemployment'), one(at('unemployment'))], ['Plus part-time and discouraged', at('underemployment'), one(at('underemployment'))], ['True rate', U.all, one(U.all)]]);
+  $('u1s').textContent = `The middle bar adds people stuck in part-time work and people who want a job but stopped looking. The true rate adds anyone earning under $${num(U.pay_floor)} a year. So ${one(U.all)} doesn't mean that many people are jobless. It means that many can't find full-time work that pays a basic wage.`;
+  rows('u2', [["Bachelor's or higher, official", at('degree_unemployment'), one(at('degree_unemployment'))], ["Bachelor's degree, true rate", U.bachelors, one(U.bachelors)], ['Advanced degree, true rate', U.advanced, one(U.advanced)]]);
+  $('u2s').textContent = `By this measure, about 1 in ${Math.round(100 / U.bachelors)} workers with a bachelor's degree is out of work, short on hours or badly paid. A degree still helps, but it isn't full protection.`;
+  $('s4').replaceChildren('Bureau of Labor Statistics for the official rate and the middle measure (U-6). True rate: ', el('a', { href: U.url, text: U.source }), ', a nonprofit research group.');
+
+  /* ---------- time of year ---------- */
+  const order = [...T.hires.keys()].sort((a, b) => T.hires[b].avg - T.hires[a].avg), best = order.slice(0, 3).sort((a, b) => a - b).map(i => MON[i]), worst = order.slice(-3).sort((a, b) => a - b).map(i => MON[i]), D = T.hires[11];
+  const peaks = [...T.openings.keys()].sort((a, b) => T.openings[b].avg - T.openings[a].avg).slice(0, 2).sort((a, b) => a - b).map(i => MON[i]);
+  $('ts').textContent = `${slow ? 'My theory was that November and December are for preparing, and January to March are for applying and interviewing. The first half holds up well. The second half fits too: hires are strongest in the spring, about two months after a winter application. ' : ''}The slowest months for new hires are ${names(worst)}. The busiest are ${names(best)}. Openings peak in ${names(peaks)}, so there's a second window in the fall.`;
+  function seasonBars(id, a, what) {
+    const s = $(id), W = s.clientWidth, H = 280, l = 44, t = 22, b = 28, w = (W - l) / 12, all = [...T.hires, ...T.openings].map(x => x.avg), hi = Math.ceil(Math.max(...all) / 10) * 10, lo = Math.floor(Math.min(...all) / 10) * 10, Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
+    s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
+    for (let v = lo; v <= hi; v += 10) s.append(sv('path', { d: `M${l} ${Y(v)}H${W}`, stroke: v ? '#1c2636' : '#8b95a4' }), sv('text', { x: l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, sign(v)));
+    a.forEach((m, i) => {
+      const x = l + i * w, k = Math.min(17, w * .36), up = m.avg >= 0, e = up ? 1 : -1, r = Math.min(3, Math.abs(Y(m.avg) - Y(0))), g = sv('g', { tabindex: 0 });
+      g.append(sv('rect', { x, y: t, width: w, height: H - t - b, fill: 'transparent' }), sv('path', { d: `M${x + w / 2 - k} ${Y(0)}V${Y(m.avg) + e * r}q0 ${-e * r} ${r} ${-e * r}h${2 * k - 2 * r}q${r} 0 ${r} ${e * r}V${Y(0)}z`, fill: up ? '#4c8dff' : '#7d8898' }));
+      hint(g, () => [`${MON[i]}: ${Math.abs(m.avg) < .5 ? 'about average' : way(m.avg)}`, `${what} were ${up ? 'above' : 'below'} average in ${up ? m.years - m.below : m.below} of ${m.years} years. Range: ${sign(m.low)} to ${sign(m.high)}.`]);
+      s.append(g, sv('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle' }, W > 480 ? MON[i].slice(0, 3) : MON[i][0]));
+    });
+  }
+  const h = i => T.hires[i].avg, o = i => T.openings[i].avg, now = new Date().getMonth();
+  $('year').replaceChildren(...[
+    [[10, 11], 'November and December', 'Prepare', `New hires run ${way(h(10))} in November and ${way(h(11))} in December. Learn a skill, finish a project, fix your resume and catch up with people who could refer you.`],
+    [[0, 1, 2], 'January to March', 'Apply early and interview', `Openings ${o(0) > 0 ? `rebound to ${way(o(0))}` : 'start to recover'} in January. So does the crowd: employers saw ${Math.round(A.january)} applications per hire in January 2026, against ${Math.round(A.august)} in August.`],
+    [[3, 4, 5, 6], 'April to July', 'Start work', `Hires run ${way((h(3) + h(4) + h(5) + h(6)) / 4)}. Filling a job takes about ${Math.round(A.days_to_fill)} days, so many of these people applied in winter. Still looking? Openings are ${way(o(3))} in April.`],
+    [[7, 8, 9], 'August to October', 'Take the second window', `Openings climb to ${way(o(9))} in October. Apply in September and October, before hiring slows for the holidays.`],
+  ].map(([m, when, t, p]) => el('li', { class: m.includes(now) ? 'on' : '' }, el('span', { text: when + (m.includes(now) ? ' (now)' : '') }), el('h3', { text: t }), el('p', { text: p }))));
+  $('s5').textContent = `My analysis of Bureau of Labor Statistics data for three corporate sectors, 2009 through ${month(T.through)}, leaving out the pandemic. Each month is compared with the 12 months around it. Applications per hire: Greenhouse. No public source tracks applications for every month.`;
+
+  /* ---------- competition ---------- */
+  const N = A.per_1000, SP = T.seekers_per_opening, DS = T.degree_share, spN = SP.at(-1)[1], spLow = SP.filter(x => x[0] >= '2021').reduce((a, b) => b[1] < a[1] ? b : a), dsN = DS.at(-1)[1], dsHi = DS.reduce((a, b) => b[1] > a[1] ? b : a);
+  $('oh').textContent = `Out of 1,000 applications, ${N.interviewed} get an interview and ${N.hired} get the job`;
+  $('os').textContent = `Getting an interview is only the start. About 1 in ${Math.round(N.interviewed / N.hired)} people who reach a first interview gets hired.`;
+  rows('o1', [['Applied', 1000, '1,000'], ['Got past the resume', N.screened, N.screened], ['First interview', N.interviewed, N.interviewed], ['Hired', N.hired, N.hired]]);
+  $('o1s').textContent = `The biggest cut is the resume: ${((1000 - N.screened) / 10).toFixed(1)}% of applications never get past it. The average wait for a first interview is ${A.wait_days} days.`;
+  rows('o2', Object.entries(A.per_hire).map(([n, v]) => [n, v, Math.round(v)]));
+  $('o2s').textContent = `Referred people are often a closer match to begin with, so not all of that gap is the referral itself. Remote jobs are more crowded too: ${Math.round(A.remote)} applications per hire, against ${Math.round(A.onsite)} for on-site jobs.`;
+  function trend(id, pts, f, name) {
+    const s = $(id), W = s.clientWidth, H = 240, l = 42, r = 50, t = 14, b = 28, v = pts.map(x => x[1]), step = Math.max(...v) > 5 ? 5 : .5, hi = Math.ceil(Math.max(...v) / step) * step, n = pts.length, X = i => l + i / (n - 1) * (W - l - r), Y = q => t + (1 - q / hi) * (H - t - b);
+    s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
+    for (let q = 0; q <= hi + 1e-9; q += step * (hi / step > 5 ? 2 : 1)) s.append(sv('path', { d: `M${l} ${Y(q)}H${W - r}`, stroke: '#1c2636' }), sv('text', { x: l - 8, y: Y(q) + 4, 'text-anchor': 'end' }, step === 5 ? q + '%' : q.toFixed(1)));
+    pts.forEach((q, i) => { if (q[0].slice(5, 7) === '01' && q[0].slice(0, 4) % 5 === 0) s.append(sv('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, q[0].slice(0, 4))); });
+    const cross = sv('path', { stroke: '#fff', opacity: 0 }), hit = sv('rect', { x: l, y: 0, width: W - l - r, height: H, fill: 'transparent' });
+    s.append(sv('path', { d: 'M' + v.map((q, i) => `${X(i).toFixed(1)} ${Y(q).toFixed(1)}`).join('L'), fill: 'none', stroke: '#4c8dff', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }), sv('circle', { cx: X(n - 1), cy: Y(v.at(-1)), r: 5, fill: '#4c8dff', stroke: '#071022', 'stroke-width': 2 }), sv('text', { x: X(n - 1) + 9, y: Y(v.at(-1)) + 5, class: 's' }, f(v.at(-1))), cross, hit);
+    hint(hit, e => { const q = s.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX ?? q.right) - q.left - l) / (W - l - r) * (n - 1)))); cross.setAttribute('d', `M${X(i)} ${t}V${H - b}`); cross.setAttribute('opacity', .5); return [f(v[i]), `${name}, year ending ${month(pts[i][0])}`]; });
+    hit.addEventListener('pointerleave', () => cross.setAttribute('opacity', 0));
+  }
+  $('o3s').textContent = `${spN.toFixed(2)} over the past year, against ${spLow[1].toFixed(2)} at the low in ${month(spLow[0])}. ${spN < 1 ? "That's still fewer unemployed people than openings, but you also compete with people who already have jobs." : 'That is more people than openings, before you count applicants who already have jobs.'}`;
+  $('o4s').textContent = `${dsN >= dsHi[1] - .5 ? 'At or near the highest since 2000' : `Down from a high of ${one(dsHi[1])} in ${month(dsHi[0])}`}. It was ${one(DS[0][1])} in ${DS[0][0].slice(0, 4)}. Part of the rise is simply that more Americans have degrees now.`;
+  const TL = R.tech_layoffs, bd = F.degree_unemployment.at(-1)[1], bp = ago('degree_unemployment');
+  $('ob').textContent = `Are you up against laid-off Big Tech staff? Probably, for some roles. Tech companies let go of ${num(TL.people)} people in ${TL.year}, and many of them are experienced. But no public data shows who beats whom for a job, so treat it as likely, not proven.${bd < bp ? ` There's some good news: unemployment among people with degrees fell from ${one(bp)} to ${one(bd)} in a year.` : ''}`;
+  $('s6').replaceChildren('Applications: ', el('a', { href: A.url, text: A.source }), `, ${num(A.employers)} US employers, ${A.period}. Job seekers and degrees: my analysis of Bureau of Labor Statistics data, 12-month averages. Degree figures cover people 25 and older as a share of all unemployed people. Tech layoffs: `, el('a', { href: TL.url, text: TL.source }), `, as of ${date(TL.as_of)}.`);
+  $('lg').href = U.url; $('gg').href = A.url; $('fg').href = TL.url;
+  function extra() { seasonBars('mh', T.hires, 'Hires'); seasonBars('mo', T.openings, 'Openings'); trend('o3', SP, v => v.toFixed(2), 'Unemployed people per opening'); trend('o4', DS, one, 'Share with a degree'); }
+
   /* ---------- layoffs ---------- */
-  const ch = (C.ytd / C.prev_ytd - 1) * 100, bar = (n, w, v, prev, over) => { const t = el('div', { class: 't' }, el('i', { style: `width:${w}%` })); if (prev != null) t.append(el('u', { style: `left:min(${prev}%,calc(100% - 3px))` })); return el('li', {}, el('span', { text: n }), t, el('em', { text: v })); };
+  const ch = (C.ytd / C.prev_ytd - 1) * 100;
   $('ch').textContent = `Announced layoffs are ${ch < 0 ? 'down' : 'up'} ${Math.abs(ch).toFixed(0)}% in ${Y}`;
   const inds = [...C.industries].sort((a, b) => b.ytd - a.ytd).slice(0, 13), mx = inds[0].ytd * 1.02, gov = C.industries.find(x => x.name === 'Government');
   $('cs').textContent = `US employers announced ${num(C.ytd)} cuts through ${C.through}, against ${num(C.prev_ytd)} at the same point in ${PY}.${gov.prev - gov.ytd > (C.prev_ytd - C.ytd) / 2 ? ` Most of that drop is government: ${num(gov.prev)} cuts in ${PY}, ${num(gov.ytd)} in ${Y}.` : ''} ${inds[0].name} leads all industries, with ${(inds[0].ytd / C.ytd * 100).toFixed(0)}% of all cuts.`;
@@ -198,9 +265,9 @@ function run(d) {
   $('checks').replaceChildren(...d.checks.map(c => el('li', { class: c.ok ? 'ok' : '', text: c.name })));
   document.querySelectorAll('[data-y]').forEach(e => { e.textContent = e.dataset.y === '0' ? Y : PY; });
   $('built').textContent = `Last updated ${date(d.built.slice(0, 10))}`;
-  choose(fs.value); tiles(); months();
-  let w = innerWidth; const resized = () => { if (innerWidth !== w) { w = innerWidth; lineChart(); quad(); months(); } }; addEventListener('resize', resized);
-  document.fonts?.ready.then(() => { lineChart(); quad(); months(); });
+  choose(fs.value); tiles(); months(); extra();
+  let w = innerWidth; const resized = () => { if (innerWidth !== w) { w = innerWidth; lineChart(); quad(); months(); extra(); } }; addEventListener('resize', resized);
+  document.fonts?.ready.then(() => { lineChart(); quad(); months(); extra(); });
 }
 const nav = document.querySelector('.nav'), on = () => nav.classList.toggle('on', scrollY > 20); on(); addEventListener('scroll', on, { passive: true });
 }

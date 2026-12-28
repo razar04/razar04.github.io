@@ -6,6 +6,7 @@ Sources (all public, no keys needed):
   Indeed Hiring Lab  job postings index by field, state and metro; wages; remote; AI share
   Company career boards (Greenhouse, Ashby, Lever)  open roles today
   market/data/challenger.json  announced job cuts, typed in from the monthly report
+  market/data/reports.json     true unemployment and applications per hire, typed in from published reports
 
 Run: python3 scripts/update_data.py
 Every check in validate() must pass or nothing is written.
@@ -48,17 +49,61 @@ FRED = {
     "openings": "JTSJOL", "hires_rate": "JTSHIR", "layoff_rate": "JTSLDR", "quit_rate": "JTSQUR",
     "layoffs": "JTSLDL", "unemployment": "UNRATE", "unemployed": "UNEMPLOY", "claims": "ICSA",
     "weeks_out": "UEMPMED", "long_term_share": "LNS13025703", "payrolls": "PAYEMS",
+    "underemployment": "U6RATE", "degree_unemployment": "LNS14027662",
 }
 
 
-def fred(series):
+def fred(series, start="2019-01-01"):
     out = []
-    for r in csv.reader(io.StringIO(get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd=2019-01-01"))):
+    for r in csv.reader(io.StringIO(get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}"))):
         try:
             out.append([r[0], float(r[1])])
         except (ValueError, IndexError):
             continue  # header row, or a month with no reading
     return out
+
+
+# ---------- Best time of year, and competition ----------
+# Three sectors where most corporate jobs sit. These series are NOT seasonally adjusted: the seasons are the point.
+SECTORS = {
+    "Professional and business services": ("JTU540099HIL", "JTU540099JOL", "LNU03032239"),
+    "Finance, insurance and real estate": ("JTU510099HIL", "JTU510099JOL", "LNU03032238"),
+    "Information": ("JTU5100HIL", "JTU5100JOL", "LNU03032237"),
+}
+
+
+def together(series):
+    """Add up several monthly series, keeping only months they all have."""
+    maps = [dict(x) for x in series]
+    return [(m, sum(x[m] for x in maps)) for m in sorted(set.intersection(*map(set, maps)))]
+
+
+def seasons(points):
+    """How far each month usually sits above or below the average of the 12 months around it."""
+    found = {m: [] for m in range(1, 13)}
+    for i in range(6, len(points) - 6):
+        window = points[i - 6:i + 7]
+        if window[-1][0] >= "2020-03" and window[0][0] <= "2021-06-30":
+            continue  # the pandemic would swamp the usual pattern
+        v = [x[1] for x in window]
+        middle = (sum(v) - (v[0] + v[-1]) / 2) / 12
+        found[int(points[i][0][5:7])].append(points[i][1] / middle * 100 - 100)
+    return [{"avg": round(sum(v) / len(v), 1), "low": round(min(v), 1), "high": round(max(v), 1),
+             "below": sum(x < 0 for x in v), "years": len(v)} for v in found.values()]
+
+
+def yearly(points, d):
+    """12-month average, to smooth out noise and seasons."""
+    return [[points[i][0], round(sum(x[1] for x in points[i - 11:i + 1]) / 12, d)] for i in range(11, len(points))]
+
+
+def timing():
+    hires, openings, seekers = (together([fred(x[i], "2009-01-01") for x in SECTORS.values()]) for i in range(3))
+    jobs, everyone = dict(openings), dict(fred("UNEMPLOY", "2000-01-01"))
+    ratio = [(m, v / jobs[m]) for m, v in seekers if m in jobs]
+    degree = [(m, v / everyone[m] * 100) for m, v in fred("LNS13027662", "2000-01-01") if m in everyone]
+    return {"sectors": list(SECTORS), "through": hires[-1][0], "hires": seasons(hires), "openings": seasons(openings),
+            "seekers_per_opening": yearly(ratio, 3), "degree_share": yearly(degree, 2)}
 
 
 # ---------- Indeed Hiring Lab ----------
@@ -258,6 +303,12 @@ def validate(d):
     check("Job cuts by industry add up to the total", sum(x["ytd"] for x in c["industries"]) == c["ytd"], sum(x["ytd"] for x in c["industries"]))
     check("Last year's cuts by industry add up", sum(x["prev"] for x in c["industries"]) == c["prev_ytd"], sum(x["prev"] for x in c["industries"]))
     check("Job cuts by reason add up to the total", sum(x["ytd"] for x in c["reasons"]) == c["ytd"], sum(x["ytd"] for x in c["reasons"]))
+    t, a = d["timing"], d["reports"]["applications"]
+    check("Every month has at least 10 years behind it", all(x["years"] >= 10 for x in t["hires"] + t["openings"]), t["hires"][0]["years"])
+    check("The 12 months average out to zero", all(abs(sum(x["avg"] for x in t[k])) < 12 for k in ("hires", "openings")), [round(sum(x["avg"] for x in t[k]), 1) for k in ("hires", "openings")])
+    check("Job seeker and degree figures are plausible", 0.1 < t["seekers_per_opening"][-1][1] < 10 and 5 < t["degree_share"][-1][1] < 60, [t["seekers_per_opening"][-1], t["degree_share"][-1]])
+    check("Broader unemployment measures are higher than the official one", f["unemployment"][-1][1] < f["underemployment"][-1][1] < d["reports"]["true_unemployment"]["all"], "")
+    check("Application steps shrink in order", 1000 > a["per_1000"]["screened"] > a["per_1000"]["interviewed"] > a["per_1000"]["hired"] > 0, "")
     check("Monthly cuts add up to the total", sum(c["monthly"]) == c["ytd"], sum(c["monthly"]))
     return checks
 
@@ -268,6 +319,8 @@ def main():
         "fred": {k: fred(s) for k, s in FRED.items()},
         "postings": postings(),
         "boards": boards(),
+        "timing": timing(),
+        "reports": json.loads((ROOT / "market/data/reports.json").read_text()),
         "challenger": json.loads((ROOT / "market/data/challenger.json").read_text()),
     }
     data["checks"] = validate(data)

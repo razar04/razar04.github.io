@@ -1,0 +1,15 @@
+{
+  "true_unemployment": {
+    "month": "2026-11-01", "all": 23.4, "bachelors": 16.8, "advanced": 12.2, "pay_floor": 26000,
+    "source": "Ludwig Institute for Shared Economic Prosperity", "url": "https://www.lisep.org/tru"
+  },
+  "applications": {
+    "period": "January to August 2026", "employers": 9473, "hires": 831933,
+    "per_1000": {"screened": 75, "interviewed": 32, "hired": 5},
+    "per_hire": {"Referral": 17.2, "Agency": 24.2, "Recruiter finds you": 39.7, "Job board": 306.9, "Company careers page": 312.4},
+    "onsite": 128.9, "hybrid": 259.3, "remote": 301.1,
+    "january": 249.2, "august": 199.1, "days_to_fill": 61.6, "wait_days": 19,
+    "source": "Greenhouse, The Hire Standard, Fall 2026", "url": "https://www.greenhouse.com/recruiting-benchmarks"
+  },
+  "tech_layoffs": {"year": 2026, "people": 165118, "companies": 410, "as_of": "2026-12-25", "source": "Layoffs.fyi", "url": "https://layoffs.fyi"}
+}
