@@ -20,7 +20,7 @@ const FIELDS = {
     related: 'erp, sap, salesforce, crm, workday system, system implementation, system integration, requirement gathering, solution',
   },
   itops: {
-    named: 'it support, help desk, helpdesk, desktop support, technical support engineer, it technician, system administrator, network engineer, network administrator, devops, site reliability engineer, cloud engineer, infrastructure engineer, it operation, it manager, it director',
+    named: 'it support, help desk, helpdesk, desktop support, technical support engineer, it technician, system administrator, network engineer, network administrator, devops, site reliability engineer, cloud engineer, infrastructure engineer, it operation, it manager, it director, service desk',
     related: 'infrastructure, network, server, cloud, aws, azure, kubernetes, ticket, incident response, uptime, deployment',
   },
   pm: {
@@ -32,8 +32,8 @@ const FIELDS = {
     related: 'manager, management, director, supervisor, people leader, p and l, team lead, operating plan',
   },
   finance: {
-    named: 'risk manager, risk analyst, relationship banker, banker, bank teller, teller, credit analyst, credit risk, loan officer, investment analyst, investment banking, investment manager, portfolio manager, treasury analyst, equity research, wealth manager, financial advisor, financial adviser, financial planner, trader, finance manager, fpa analyst, fpa manager, mortgage, finance director, chief financial officer',
-    related: 'finance, financial, bank, banking, investment, treasury, credit, risk, portfolio, capital market, lending, fpa, budget, forecast, cfo, compliance',
+    named: 'risk manager, risk analyst, relationship banker, banker, bank teller, teller, credit analyst, credit risk, loan officer, investment analyst, investment banking, investment manager, portfolio manager, treasury analyst, equity research, wealth manager, financial advisor, financial adviser, financial planner, trader, finance manager, fpa analyst, fpa manager, mortgage, loan processor, finance director, chief financial officer',
+    related: 'finance, financial, bank, banking, investment, treasury, credit, risk, portfolio, capital market, lending, fpa, budget, forecast, cfo, compliance, investor relation',
   },
   accounting: {
     named: 'accountant, accounting, financial analyst, controller, bookkeeper, bookkeeping, auditor, audit manager, tax manager, tax associate, tax analyst, payroll, accounts payable, accounts receivable, revenue accountant, cpa',
@@ -52,7 +52,7 @@ const FIELDS = {
     related: 'administrative, assistant, calendar, scheduling, travel arrangement, expense report, executive support, office supply, meeting logistic, clerical, filing, chief of staff',
   },
   marketing: {
-    named: 'marketing, marketer, marketing manager, digital marketer, brand manager, growth marketer, seo, sem specialist, social media manager, demand generation, product marketing, email marketing, content marketing, campaign manager, media buyer',
+    named: 'marketing, marketer, marketing manager, digital marketer, brand manager, growth marketer, seo, sem specialist, social media manager, demand generation, product marketing, email marketing, content marketing, campaign manager, media buyer, social media',
     related: 'brand, campaign, growth, social media, seo, lifecycle, advertising, lead generation, event marketing, go to market',
   },
   media: {
@@ -122,11 +122,14 @@ const SHARED = [
 /* work the 20 office fields leave out. It wins unless the title also clearly names one of the fields. */
 const OUTSIDE = 'nurse, nursing, physician, doctor, surgeon, dentist, dental, pharmacist, therapist, veterinarian, medical, clinical, teacher, teaching, professor, tutor, lecturer, school, lawyer, attorney, counsel, paralegal, legal, driver, courier, pilot, flight attendant, chef, cook, barista, bartender, waiter, waitress, electrician, plumber, carpenter, welder, mechanic, machinist, hvac technician, laborer, janitor, custodian, housekeeper, cleaner, security guard, police, firefighter, paramedic, social worker, counselor, librarian, nanny, childcare, caregiver, hairstylist, barber, cosmetologist, farmer, cashier, actor, musician, dancer, artist, athlete, chemist, biologist, lab technician, research scientist';
 
+/* words for a level or a kind of role; alone they say little about the field, so words about the work outrank them */
+const GENERIC = new Set(['manager', 'management', 'director', 'supervisor', 'coordinator', 'analyst', 'engineer', 'engineering', 'consultant']);
+
 /* these contain a word that names a field, but are a different kind of work altogether */
-const ELSEWHERE = 'real estate developer, property developer, land developer, physical security, air traffic controller';
+const ELSEWHERE = 'real estate developer, property developer, land developer, physical security, air traffic controller, court reporter';
 
 /* words around a job name that don't change what the job is */
-const FILLER = 'lead, head, chief, staff, associate, specialist, officer, intern, trainee, entry, level, corporate, technical, global, regional, national, of, the, and, a, an, to, for, at, in, on, remote, hybrid, team, group, new, grad, graduate, experienced, full, part, time, contract, temporary, inside, outside, field, enterprise, commercial, territory, mid, market, clerk, representative, professional, executive, agent, administrator, assistant, consultant, partner, digital, general, business, client, office, vp, svp, evp, avp, vice, president';
+const FILLER = 'lead, head, chief, staff, associate, specialist, officer, intern, trainee, entry, level, corporate, technical, global, regional, national, of, the, and, a, an, to, for, at, in, on, remote, hybrid, team, group, new, grad, graduate, experienced, full, part, time, contract, temporary, inside, outside, field, enterprise, commercial, territory, mid, market, retail, clerk, representative, professional, executive, agent, administrator, assistant, consultant, partner, digital, general, business, client, office, vp, svp, evp, avp, vice, president';
 
 const CAUTION = { mgmt: 'Those are shift and general managers, so this may not reflect office operations work.' };
 
@@ -207,7 +210,7 @@ function match(title, duties) {
   const scores = new Map();
   const add = (hits, inTitle, source) => hits.forEach(({ phrase, at }) => table.get(phrase).forEach(e => {
     const s = scores.get(e.slug) || { slug: e.slug, score: 0, named: 0, described: 0, at: -1, said: [], mentioned: [], note: null };
-    const points = (e.named ? (inTitle ? 6 : 3) : (inTitle ? 2 : 1)) - e.rank * 0.3;
+    const points = (e.named ? (inTitle ? 6 : 3) : (inTitle ? 2 : 1) * (GENERIC.has(phrase) ? 0.75 : 1)) - e.rank * 0.3;
     s.score += points;
     if (e.named && inTitle && !typing) s.named++;
     if (e.named && !inTitle) s.described++;

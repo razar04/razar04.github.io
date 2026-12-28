@@ -66,6 +66,11 @@ test('ordinary titles with team names or level words are still clear', () => {
     ['Corporate Recruiter', 'hr'], ['Staff Accountant II', 'accounting'], ['Regional Sales Manager', 'sales']]) assert.strictEqual(look(title).clear, slug, title);
 });
 
+test('the words about the work outrank words like manager or coordinator', () => {
+  for (const [title, slug] of [['Marketing Operations Manager', 'marketing'], ['Social Media Coordinator', 'marketing'], ['Sales Operations Coordinator', 'sales'],
+    ['Service Desk Analyst', 'itops'], ['Investor Relations Manager', 'finance'], ['Loan Processor', 'finance']]) assert.strictEqual(look(title).slugs[0], slug, title);
+});
+
 test('field names, part of a name and an empty box all still work', () => {
   assert.strictEqual(look('').items.length, 20);
   for (const f of C.MK.fields) assert.ok(C.searchFields(f.name).items.some(i => i.f.slug === f.slug), f.name);
