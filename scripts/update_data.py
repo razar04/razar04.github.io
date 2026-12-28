@@ -11,7 +11,7 @@ Sources (all public, no keys needed):
 Run: python3 scripts/update_data.py
 Every check in validate() must pass or nothing is written.
 """
-import collections, csv, datetime as dt, io, json, re, sys, urllib.request
+import collections, csv, datetime as dt, io, json, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,21 +22,25 @@ LAB = "https://raw.githubusercontent.com/hiring-lab/"
 TODAY = dt.datetime.now(dt.timezone.utc)
 
 
-def get(url, tries=3):
+def fetch(url, tries=5):
+    """Open a URL. If the server is busy, wait a bit longer each time and try again."""
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": AGENT})
-            with urllib.request.urlopen(req, timeout=90) as r:
-                return r.read().decode("utf-8-sig")
-        except Exception:
-            if i == tries - 1:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=90)
+        except Exception as e:
+            if i == tries - 1 or getattr(e, "code", 0) == 404:
                 raise
+            time.sleep(3 * 2 ** i)
+
+
+def get(url):
+    with fetch(url) as r:
+        return r.read().decode("utf-8-sig")
 
 
 def rows(url):
     """Stream a CSV line by line. The metro file alone is over 60 MB."""
-    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    with urllib.request.urlopen(req, timeout=90) as r:
+    with fetch(url) as r:
         yield from csv.DictReader(io.TextIOWrapper(r, encoding="utf-8-sig", newline=""))
 
 
