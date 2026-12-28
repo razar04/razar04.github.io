@@ -68,3 +68,22 @@ test('same title in two places: each filter gets its own ad, date and link', asy
   assert.deepStrictEqual(only({ place: 'state', state: 'tx' }), [], 'an ad older than the window must not count');
   assert.deepStrictEqual(only({ days: 14, place: 'state', state: 'ca' }), []);
 });
+
+test('saved listings: DC is not Washington state, and "remote ... United States" counts as remote', () => {
+  const { MK, read } = load();
+  let dc = 0, remote = 0;
+  for (const { slug } of MK.fields) {
+    for (const [company, title, place, states, isRemote] of read(`data/listings/${slug}.json`).rows) {
+      const rest = place.replace(/washington,?\s*(district of columbia|d\.?\s?c\b\.?)/gi, '');
+      if (place.length < 90 && rest !== place && !/washington|\bWA\b|seattle|bellevue|redmond/i.test(rest)) {   /* longer places are cut off when saved */
+        dc++;
+        assert.ok(!states.includes('wa'), `${company}: ${title} at ${place}`);
+      }
+      if (/remote within [a-z ]*or united states/i.test(place)) {
+        remote++;
+        assert.strictEqual(isRemote, 1, `${company}: ${title} at ${place}`);
+      }
+    }
+  }
+  assert.ok(dc > 0 && remote > 0, 'the saved data should still contain the cases this guards');
+});

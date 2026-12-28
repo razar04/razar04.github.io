@@ -206,10 +206,10 @@ function answersList() {
   const f = mine(), el = h('ul', { class: 'answers', id: 'answers' });
   withRoles([f], el, () => {
     const m = C.metrics(f), all = C.metrics('all'), first = C.actions(f, { state: state(), stage: st.get().stage || 'looking' })[0];
-    const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true);
+    const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true), holiday = CL.holidays(MK.dates, 'new').join(' and ');
     el.replaceChildren(
-      answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} with holiday weeks left out`}`, 'stand'),
-      answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.bare.q) === Math.round(m.q) ? '' : `; holiday weeks left out: ${pct(m.bare.q)}`}`, 'recent'),
+      answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} without the ${holiday} week`}`, 'stand'),
+      answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.without.q) === Math.round(m.q) ? '' : `; without the ${holiday} week: ${pct(m.without.q)}`}`, 'recent'),
       answer('What to do first', first.title, 'See the short list', 'next'));
   });
   return el;
@@ -275,7 +275,7 @@ function fourSection() {
 }
 
 /* ---------- the board ---------- */
-let rows = new Map(), list = null, boardNote = null, lensSeg = null;
+let rows = new Map(), list = null, boardNote = null, fairNote = null, lensSeg = null;
 function makeRow(slug) {
   const parts = { rk: h('span', { class: 'rk' }), nm: h('span', { class: 'nm' }), zero: h('span', { class: 'zero' }), fill: h('span', { class: 'fill' }), val: h('span', { class: 'val' }), mv: h('span', { class: 'mv' }) };
   const btn = h('button', { type: 'button', class: 'row' + (slug === 'all' ? ' allrow' : ''), onclick: () => select(slug) },
@@ -313,6 +313,8 @@ function drawBoard(animate) {
   const holidays = CL.holidays(MK.dates, ui.kind);
   boardNote.textContent = (key === 'level' ? `Where ${kind} sit against February 2020.` : `Change in ${kind} ${LENSES[key].over}.`)
     + (holidays.length ? ` Includes the week after ${holidays.join(' and ')}, when new ads usually dip.` : '');
+  fairNote.textContent = key === 'level' ? 'Higher means further above the field\u2019s own February 2020 level, not more ads. It does not mean a better move for you.'
+    : 'Higher means faster growth in ads, not more ads. It does not mean a better move for you.';
   [...lensSeg.children].forEach((b, i) => b.setAttribute('aria-pressed', String(KEYS[i] === key)));
   markRows();
 }
@@ -321,10 +323,11 @@ function boardSection() {
   rows = new Map([...SLUGS, 'all'].map(x => [x, makeRow(x)]));
   list = h('ul', { class: 'rows' });
   boardNote = h('p', {});
+  fairNote = h('p', { class: 'fair' });
   lensSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Time span' }, KEYS.map(k => h('button', { type: 'button', text: LENSES[k].label, onclick: () => setLens(k) })));
   const kind = h('div', { class: 'seg', role: 'group', 'aria-label': 'Which ads' }, [['new', 'New ads'], ['total', 'All ads']].map(([k, label]) => h('button', { type: 'button', text: label, 'aria-pressed': String(ui.kind === k), onclick: e => { ui.kind = k; [...kind.children].forEach(c => c.setAttribute('aria-pressed', String(c === e.target))); drawBoard(true); drawFour(); drawSide(); } })));
   return h('section', { class: 'board', id: 'compare' },
-    h('div', { class: 'board-head' }, h('div', {}, h('h2', { text: mine() ? 'How your field compares' : 'Or find your field here' }), boardNote, h('p', { class: 'fair', text: 'Higher means more job ads lately. It does not mean a better move for you.' }))),
+    h('div', { class: 'board-head' }, h('div', {}, h('h2', { text: mine() ? 'How your field compares' : 'Or find your field here' }), boardNote, fairNote)),
     h('div', { class: 'lensbar' }, lensSeg, kind), list,
     h('p', { class: 'foot', text: `Job ads are not hires. US, seasonally adjusted, 8-week average to ${date(MK.meta.through, { month: 'long', day: 'numeric', year: 'numeric' })}. Source: Indeed Hiring Lab (CC BY 4.0). Your choices stay on this device.` }));
 }

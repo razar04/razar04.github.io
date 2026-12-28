@@ -65,14 +65,14 @@ const meanAt = (a, i) => CL.reading(a, i);
 const roll = a => a.map((_, i) => meanAt(a, i));
 const change = (a, weeks) => (meanAt(a, a.length - 1) / meanAt(a, a.length - 1 - weeks) - 1) * 100;
 const cache = new Map();
-/* level, q, yoy and y3 use every week; .bare holds the same figures with holiday weeks left out */
+/* level, q, yoy and y3 use every week; .without and .matched leave holiday weeks out (see claims.js) */
 function metrics(slug, kind = 'new') {
   const key = `${slug}|${kind}`;
   if (!cache.has(key)) cache.set(key, CL.figures(MK.series[slug][kind], MK.dates, kind));
   return cache.get(key);
 }
-const order = (kind, key, bare) => { const v = x => (bare ? metrics(x, kind).bare : metrics(x, kind))[key]; return [...SLUGS].sort((a, b) => v(b) - v(a)); };
-const rank = (slug, kind, key, bare) => order(kind, key, bare).indexOf(slug) + 1;
+const order = (kind, key, without) => { const v = x => (without ? metrics(x, kind).without : metrics(x, kind))[key]; return [...SLUGS].sort((a, b) => v(b) - v(a)); };
+const rank = (slug, kind, key, without) => order(kind, key, without).indexOf(slug) + 1;
 /* colour only: up, down or unchanged, from the rounded figure on screen */
 const dir = v => Math.round(v) > 0 ? 'up' : Math.round(v) < 0 ? 'down' : 'flat';
 

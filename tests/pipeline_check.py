@@ -1,4 +1,4 @@
-"""The collector counts repeats once but keeps every ad that can be shown. Run by pipeline.test.js."""
+"""Collector checks: repeats, links, places and remote. Run by pipeline.test.js."""
 import datetime as dt
 import sys
 from pathlib import Path
@@ -47,3 +47,30 @@ assert marked[("https://example.com/Remote", "San Francisco")] == 1, marked
 assert marked[("https://example.com/Hybrid", "San Francisco")] == 0, marked
 assert marked[("https://example.com/Hybrid", "Remote - US")] == 1, marked   # the ad's own location says remote
 print("remote ok")
+
+# Places, labelled by hand: (location strings) -> (states, remote). 1 = open to the US, 0 = not remote.
+CASES = [
+    (["Washington, District of Columbia, United States"], (["dc"], 0)),
+    (["Washington, DC"], (["dc"], 0)),
+    (["Washington D.C."], (["dc"], 0)),
+    (["Seattle, Washington, United States"], (["wa"], 0)),
+    (["Washington, District of Columbia, United States", "Seattle, WA"], (["dc", "wa"], 0)),
+    (["San Francisco, CA, New York, NY, or Remote within Canada or United States"], (["ca", "ny"], 1)),
+    (["Costa Mesa, California, United States; Remote"], (["ca"], 1)),
+    (["Remote", "Ireland", "United States"], ([], 1)),
+    (["Remote - Canada or New York, NY"], (["ny"], 0)),
+    (["Remote in Canada or hybrid in the United States"], ([], 0)),
+    (["New York, NY"], (["ny"], 0)),
+    (["Remote-Friendly (Travel Required)", "San Francisco, CA"], (["ca"], 2)),   # not clearly remote: stays off the filter
+]
+for given, expected in CASES:
+    got = listings.places(given, False)
+    assert got == expected, (given, got, expected)
+assert listings.places(["Dublin, Ireland", "Remote - Canada"], False) is None
+print("places ok")
+
+# Two different ads for the same job in the same city are both kept; the page decides how to show them.
+_, rows = listings.build([{"company": "Acme", "jobs": [
+    ad("Boston, MA", "2026-12-20", "https://example.com/a"), ad("Boston, MA", "2026-12-19", "https://example.com/b")]}],
+    dt.date(2026, 12, 28), ["data"])
+assert sorted(row[7] for row in rows["data"]) == ["https://example.com/a", "https://example.com/b"], rows

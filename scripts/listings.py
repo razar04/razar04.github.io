@@ -59,6 +59,9 @@ COUNTRY_CODE = rx(r"\b(?:(?:toronto|vancouver|montr[e\u00e9]al|ottawa|calgary|wa
                   r"|(?:bengaluru|bangalore|hyderabad|pune|mumbai|new delhi|gurgaon|gurugram|noida|chennai),\s*(?:[A-Z]{2},\s*)?IN"
                   r"|(?:bogot[a\u00e1]|medell[i\u00ed]n),\s*CO|tel aviv,\s*IL)\b")
 REMOTE = rx(r"remote|distributed|work from home|anywhere")
+# "Remote within Canada or United States": the US is named as somewhere the remote role can sit, with no office wording between
+DC = rx(r"washington,?\s*(?:district of columbia|d\.?\s?c\b\.?)|district of columbia")
+REMOTE_IN_US = rx(r"\bremote\b(?:(?!hybrid|on-?site|office|in-person).)*?(?:\bunited states\b|\busa\b|\bu\.s\.|\bus\b)")
 # words that say how someone works, not where: what is left after removing them is a place
 NOT_A_PLACE = rx(r"\b(remote|distributed|work from home|anywhere|hybrid|friendly|first|fully|travel|required|global(ly)?|worldwide|north america|americas?)\b")
 
@@ -83,8 +86,10 @@ def level(title):
 
 def places(locations, remote_flag):
     """US states named, plus remote: 1 = open to the US, 2 = remote with no country given. None = not a US role."""
-    states, us, remote, elsewhere = set(), False, 0, False
+    states, us, remote, elsewhere, plain = set(), False, 0, False, False
     for raw in locations:
+        if any(REMOTE_IN_US.search(piece) for piece in re.split(r"[|;\u2022]", raw or "")):
+            remote = 1
         for part in re.split(r"[|;\u2022]|\bor\b", raw or ""):
             p = part.strip()
             if not p:
@@ -93,9 +98,9 @@ def places(locations, remote_flag):
             found = set(c.lower() for c in CODE_RX.findall(COUNTRY_CODE.sub(" ", p)))
             if "amsterdam" in low:
                 found.discard("nh")  # "Amsterdam, NH" is North Holland, not New Hampshire
-            if re.search(r"washington,? d\.?c\.?|district of columbia", low):
+            if DC.search(low):
                 found.add("dc")
-                low = re.sub(r"washington,? d\.?c\.?|district of columbia", "", low)
+                low = DC.sub("", low)   # so the "Washington" in it is not read as the state
             named = low.replace("kansas city", "")  # the city is mostly in Missouri
             for code, name in STATES.items():
                 if code != "dc" and re.search(r"\b" + name.lower() + r"\b", named) and not (code == "wa" and "washington, dc" in low):
@@ -117,6 +122,9 @@ def places(locations, remote_flag):
                     remote = 1
                 elif not placed and remote != 1:
                     remote = 2
+                    plain = plain or "friendly" not in low
+    if remote == 2 and us and plain:  # a bare "Remote" listed beside US places; "Remote-Friendly" is not enough
+        remote = 1
     if remote_flag and not remote and (us or states):
         remote = 1
     if not (us or (remote and not elsewhere)):

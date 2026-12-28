@@ -1,6 +1,7 @@
 /* What the page is allowed to say. Every sentence that states a direction or a comparison is built here,
-   from figures worked out two ways: with every week, and with holiday weeks left out.
-   A direction is only stated when both agree. There is no "rising" or "falling" threshold. */
+   from figures worked out three ways: with every week; with the latest holiday week taken out ("without");
+   and with holiday weeks taken out of both ends of the comparison ("matched").
+   A direction is only stated when all three agree. There is no "rising" or "falling" threshold. */
 window.claims = (() => {
 'use strict';
 const WIN = 8, DAY = 864e5, MINUS = '\u2212';
@@ -35,22 +36,24 @@ function reading(a, i, skip) {
   return sum / n;
 }
 function figures(a, dates, kind) {
-  const end = a.length - 1;
-  const work = skip => {
-    const level = reading(a, end, skip), since = weeks => (level / reading(a, end - weeks, skip) - 1) * 100;
+  const end = a.length - 1, skip = kind === 'new' ? k => !!holidayOf(dates[k]) : null;
+  const work = (now, then) => {
+    const level = reading(a, end, now), since = weeks => (level / reading(a, end - weeks, then) - 1) * 100;
     return { level, q: since(13), yoy: since(52), y3: since(156) };
   };
-  return { ...work(null), bare: work(kind === 'new' ? k => !!holidayOf(dates[k]) : null) };
+  return { ...work(null, null), without: work(skip, null), matched: work(skip, skip) };
 }
 
 /* ---------- what may be claimed ---------- */
 const sign = v => Math.sign(Math.round(v));
-/* judged on the rounded figure people see; 'unclear' when leaving holiday weeks out changes the answer */
-const direction = (v, bare) => sign(v) !== sign(bare) ? 'unclear' : sign(v) > 0 ? 'up' : sign(v) < 0 ? 'down' : 'unchanged';
-function against(v, all, bare, bareAll) {
-  const a = Math.sign(Math.round(v) - Math.round(all)), b = Math.sign(Math.round(bare) - Math.round(bareAll));
-  return a !== b ? 'unclear' : a > 0 ? 'ahead' : a < 0 ? 'behind' : 'level';
+/* judged on the rounded figures people see; 'unclear' when any two ways of counting disagree */
+const direction = (v, ...others) => others.some(o => sign(o) !== sign(v)) ? 'unclear' : sign(v) > 0 ? 'up' : sign(v) < 0 ? 'down' : 'level';
+const trend = (m, pick) => direction(pick(m), pick(m.without), pick(m.matched));
+function against(m, all) {
+  const gaps = [[m, all], [m.without, all.without], [m.matched, all.matched]].map(([a, b]) => Math.sign(Math.round(a.yoy) - Math.round(b.yoy)));
+  return gaps.some(g => g !== gaps[0]) ? 'unclear' : gaps[0] > 0 ? 'ahead' : gaps[0] < 0 ? 'behind' : 'level';
 }
+const WORD = { up: 'up', down: 'down', level: 'about level' };
 
 /* ---------- sentences ---------- */
 const NOUN = {
@@ -62,40 +65,40 @@ const NOUN = {
 const subject = (slug, kind) => `${kind === 'new' ? 'New' : 'All'} ${NOUN[slug] ? NOUN[slug] + ' ' : ''}job ads`;
 
 function headline(slug, kind, m) {
-  const y = direction(m.yoy, m.bare.yoy), q = direction(m.q, m.bare.q), who = subject(slug, kind);
+  const y = trend(m, x => x.yoy), q = trend(m, x => x.q), who = subject(slug, kind);
   if (y === 'unclear' && q === 'unclear') return `${who}: the direction depends on holiday weeks`;
-  if (y === 'unclear') return `${who}: ${q} over 3 months; over a year it depends on holiday weeks`;
-  if (q === 'unclear') return `${who}: ${y} over a year; over 3 months it depends on holiday weeks`;
-  return y === q ? `${who}: ${y} over a year and over 3 months` : `${who}: ${y} over a year, ${q} over 3 months`;
+  if (y === 'unclear') return `${who}: ${WORD[q]} over 3 months; over a year it depends on holiday weeks`;
+  if (q === 'unclear') return `${who}: ${WORD[y]} over a year; over 3 months it depends on holiday weeks`;
+  return y === q ? `${who}: ${WORD[y]} over a year and over 3 months` : `${who}: ${WORD[y]} over a year, ${WORD[q]} over 3 months`;
 }
 function versus(slug, m, all) {
   if (slug === 'all') return '';
   const at = `all jobs at ${pct(all.yoy)}`;
   const tail = { ahead: `ahead of ${at}`, behind: `behind ${at}`, level: `level with ${at}`, unclear: `${at}; which is ahead depends on holiday weeks` };
-  return `Past year: ${pct(m.yoy)}, ${tail[against(m.yoy, all.yoy, m.bare.yoy, all.bare.yoy)]}.`;
+  return `Past year: ${pct(m.yoy)}, ${tail[against(m, all)]}.`;
 }
 function threeMonths(m) {
-  return { up: 'Up over the past three months.', down: 'Down over the past three months.', unchanged: 'Unchanged over the past three months.',
-    unclear: 'The three-month direction depends on holiday weeks.' }[direction(m.q, m.bare.q)];
+  return { up: 'Up over the past three months.', down: 'Down over the past three months.', level: 'About level over the past three months.',
+    unclear: 'The three-month direction depends on holiday weeks.' }[trend(m, x => x.q)];
 }
 function longer(slug, kind, m) {
   const size = v => Math.abs(Math.round(v)) + '%';
   const then = { down: `down ${size(m.y3)} from three years earlier`, up: `up ${size(m.y3)} from three years earlier`,
-    unchanged: 'at the same level as three years earlier', unclear: 'near the level of three years earlier' }[direction(m.y3, m.bare.y3)];
+    level: 'about level with three years earlier', unclear: 'near the level of three years earlier' }[trend(m, x => x.y3)];
   const gap = m.level - 100;
-  const base = { down: `${size(gap)} below February 2020`, up: `${size(gap)} above February 2020`, unchanged: 'level with February 2020',
-    unclear: 'close to February 2020' }[direction(gap, m.bare.level - 100)];
+  const base = { down: `${size(gap)} below February 2020`, up: `${size(gap)} above February 2020`, level: 'about level with February 2020',
+    unclear: 'close to February 2020' }[trend(m, x => x.level - 100)];
   return `${subject(slug, kind)} are ${then}, and ${base}.`;
 }
 function holidayNote(names, m) {
   if (!names.length) return '';
   const many = names.length > 1;
-  return `Includes the week${many ? 's' : ''} after ${names.join(' and ')}, when new ads usually dip. Without ${many ? 'them' : 'it'}: 3 months ${pct(m.bare.q)}, 1 year ${pct(m.bare.yoy)}.`;
+  return `Includes the week${many ? 's' : ''} after ${names.join(' and ')}, when new ads usually dip. Without ${many ? 'them' : 'it'}: 3 months ${pct(m.without.q)}, 1 year ${pct(m.without.yoy)}.`;
 }
 /* only when ads still online point the other way from new ones over a year */
 function otherAds(m, total) {
-  const a = direction(m.yoy, m.bare.yoy), b = direction(total.yoy, total.bare.yoy);
-  return a === b || b === 'unclear' ? '' : `All ads still online, not just new ones: ${b === 'unchanged' ? 'unchanged' : `${b} ${Math.abs(Math.round(total.yoy))}%`} over the year.`;
+  const a = trend(m, x => x.yoy), b = trend(total, x => x.yoy);
+  return a === b || b === 'unclear' ? '' : `All ads still online, not just new ones: ${b === 'level' ? 'about level' : `${b} ${Math.abs(Math.round(total.yoy))}%`} over the year.`;
 }
 
 return { NOUN, holidayOf, holidays, reading, figures, direction, against, subject, headline, versus, threeMonths, longer, holidayNote, otherAds };
