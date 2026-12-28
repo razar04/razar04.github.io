@@ -200,6 +200,29 @@ function placesFirst(role, text) {
   const named = o => words.length > 0 && words.every(w => o.loc.toLowerCase().includes(w));
   return role.others.filter(o => o.url).sort((a, b) => named(b) - named(a));
 }
+/* Places are saved whole; a long list is shortened here. Whatever put the ad on screen (the state chosen,
+   the words searched) comes first, so a row doesn't look as if it shouldn't be there. */
+const SHOWN = 90, PLACE_BREAK = /\s*(?:[|;\u2022]| \/ )\s*/;   /* not 'or': 'within Canada or United States' is one thought */
+/* one state's name inside another's, or a city's */
+const NOT_THIS = { va: /west virginia/gi, wa: /washington,?\s*(district of columbia|d\.?\s?c\b\.?)/gi, ks: /kansas city/gi };
+function placeText(loc, { state = '', find = '' } = {}) {
+  if (loc.length <= SHOWN) return loc;
+  const name = state ? new RegExp(`\\b${stateName(state)}\\b`, 'i') : null, code = new RegExp(`\\b${state.toUpperCase()}\\b`);   /* whole words: Arkansas is not Kansas */
+  const inState = p => { if (!state) return false; const t = p.replace(NOT_THIS[state] || '', ''); return name.test(t) || code.test(t); };
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = p => 2 * words.filter(w => p.toLowerCase().includes(w)).length + inState(p);
+  const parts = loc.split(PLACE_BREAK).filter(Boolean);
+  const ordered = [...parts].sort((a, b) => rank(b) - rank(a));
+  const local = ordered.findIndex(inState);   /* a searched place leads; the state chosen stays next to it */
+  if (local > 1) ordered.splice(1, 0, ...ordered.splice(local, 1));
+  const shown = ordered.slice(0, 1);
+  for (const p of ordered.slice(1)) { if ([...shown, p].join(' / ').length > SHOWN) break; shown.push(p); }
+  let text = shown.join(' / ');
+  if (text.length > SHOWN) text = text.slice(0, SHOWN).replace(/\s+\S*$/, '').replace(/[ ,\/-]+$/, '') + '\u2026';
+  const left = parts.length - shown.length, named = inState(text);
+  if (left) text += ` + ${left} more place${left > 1 ? 's' : ''}`;
+  return state && !named ? `${text} (full list includes ${state === 'dc' ? 'Washington, DC' : stateName(state)})` : text;
+}
 /* every word must appear in the title, the employer or one of the places */
 function search(list, text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -604,5 +627,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, search, placesFirst, full: () => full, searchLinks, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, search, placesFirst, placeText, full: () => full, searchLinks, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };

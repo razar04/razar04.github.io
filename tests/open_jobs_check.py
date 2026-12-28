@@ -84,4 +84,11 @@ assert refused(lambda: o.ranges(meta, ("title", "salary")))
 
 # the Thrift reader on a hand-made struct: field 1 = i32 7, field 3 = string "ab", field 4 = list of two i32s
 assert o.Compact(bytes([0x15, 14, 0x28, 2, 97, 98, 0x19, 0x25, 2, 4, 0])).struct() == {1: 7, 3: b"ab", 4: [1, 2]}
+
+# places are saved whole, so ads that differ only late in a long list are both kept, and both are searchable
+first = [f"Town{n:02d}, TX, US" for n in range(19)]
+two = [job("Accountant", location=" | ".join(first + [last]), url=f"https://example.com/{n}") for n, last in enumerate(["Newark, NJ, US", "Boston, MA, US"])]
+rows = o.select(two, ["accounting"], today, set())["accounting"]
+assert len(rows) == 2 and all(len(r[2]) > 90 for r in rows)
+assert sorted(tuple(r[3]) for r in rows) == [("ma", "tx"), ("nj", "tx")]
 print("ok")

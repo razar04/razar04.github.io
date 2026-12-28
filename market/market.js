@@ -247,10 +247,11 @@ function answersList() {
   const f = mine(), el = h('ul', { class: 'answers', id: 'answers' });
   withRoles([f], el, () => {
     const m = C.metrics(f), all = C.metrics('all'), first = C.actions(f, { state: state(), stage: st.get().stage || 'looking' })[0];
-    const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true), holiday = CL.holidays(MK.dates, 'new').join(' and ');
+    const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true), names = CL.holidays(MK.dates, 'new');
+    const holiday = `${names.join(' and ')} week${names.length > 1 ? 's' : ''}`;
     el.replaceChildren(
-      answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} without the ${holiday} week`}`, 'stand'),
-      answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.without.q) === Math.round(m.q) ? '' : `; without the ${holiday} week: ${pct(m.without.q)}`}`, 'recent'),
+      answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} without the ${holiday}`}`, 'stand'),
+      answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.without.q) === Math.round(m.q) ? '' : `; your field without the ${holiday}: ${pct(m.without.q)}`}`, 'recent'),
       answer('What to do first', first.title, 'See the short list', 'next'));
   });
   return el;
@@ -443,9 +444,10 @@ function rolesSection(slug) {
   const find = h('input', { type: 'search', class: 'find', 'data-f': 'roles-find', value: ui.find, placeholder: 'Job title, employer or city', 'aria-label': 'Search these roles', autocomplete: 'off',
     oninput: () => { clearTimeout(typing); typing = setTimeout(() => { ui.find = find.value.trim(); ui.more = 0; keepFocus(listBox, drawList); }, 200); } });
   const item = r => {
-    const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${r.loc}, ${C.ago(r.date)}` })];
+    const how = { state: ui.place === 'state' ? state() : '', find: ui.find };
+    const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${C.placeText(r.loc, how)}, ${C.ago(r.date)}` })];
     const elsewhere = C.placesFirst(r, ui.find);
-    const also = o => h('a', { href: o.url, target: '_blank', rel: 'noopener', text: o.loc, 'aria-label': `${r.title}, ${r.company}, ${o.loc}, ${C.ago(o.date)}` });
+    const also = o => { const at = C.placeText(o.loc, how); return h('a', { href: o.url, target: '_blank', rel: 'noopener', text: at, 'aria-label': `${r.title}, ${r.company}, ${at}, ${C.ago(o.date)}` }); };
     return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text),
       elsewhere.length ? h('div', { class: 'also' }, h('span', { text: 'Also in' }), elsewhere.slice(0, 2).map(also),
         elsewhere.length > 2 ? h('details', { ontoggle: e => { const d = e.currentTarget; if (d.open && d.childElementCount === 1) d.append(...elsewhere.slice(2).map(also)); } },

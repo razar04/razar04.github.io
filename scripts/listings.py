@@ -185,7 +185,7 @@ def build(boards, today, slugs):
                 continue
             linked.add(ad)
             place = " / ".join(x for x in dict.fromkeys((x or "").strip() for x in job["locations"]) if x)
-            rows[slug].append([company, title, place[:90], where[0], where[1], posted.isoformat(), level(title), url])
+            rows[slug].append([company, title, place, where[0], where[1], posted.isoformat(), level(title), url])
     for slug in rows:
         rows[slug].sort(key=lambda r: r[5], reverse=True)
     summary = {

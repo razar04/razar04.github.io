@@ -69,13 +69,34 @@ test('same title in two places: each filter gets its own ad, date and link', asy
   assert.deepStrictEqual(only({ days: 14, place: 'state', state: 'ca' }), []);
 });
 
+test('a long list of places is shortened on screen, with what matched shown first', () => {
+  const { C } = load();
+  const towns = Array.from({ length: 12 }, (_, i) => `Town ${i}, TX, US`);
+  const long = [...towns, 'Newark, NJ, US'].join(' | ');
+  assert.strictEqual(C.placeText('Newark, NJ / Austin, TX', { state: 'nj' }), 'Newark, NJ / Austin, TX', 'short lists are untouched');
+  assert.match(C.placeText(long), /^Town 0, TX, US \/ .* \+ \d+ more places$/);
+  assert.ok(C.placeText(long, { state: 'nj' }).startsWith('Newark, NJ, US / Town 0'), 'the state chosen comes first');
+  assert.ok(C.placeText(long, { find: 'newark' }).startsWith('Newark, NJ, US / '), 'the city searched comes first');
+  const shown = C.placeText(long), left = +shown.match(/\+ (\d+) more/)[1];
+  assert.strictEqual(shown.split(' + ')[0].split(' / ').length + left, 13, 'the count is right');
+  assert.ok(C.placeText(long, { state: 'ca' }).endsWith('(full list includes California)'), 'matched by something not shown by name');
+  assert.ok(C.placeText([...towns, 'Washington, DC'].join('; '), { state: 'wa' }).endsWith('(full list includes Washington)'), 'DC is not the state');
+  const plains = [...Array.from({ length: 6 }, (_, i) => `Town ${i}, Arkansas`), 'Wichita, KS', 'Boston, MA'].join(' | ');
+  assert.ok(C.placeText(plains, { state: 'ks' }).startsWith('Wichita, KS'), 'Arkansas is not Kansas');
+  assert.ok(C.placeText(plains, { state: 'ar', find: 'wichita' }).startsWith('Wichita, KS / Town 0, Arkansas'), 'searched place and chosen state both show');
+  assert.ok(C.placeText(plains, { find: 'town boston' }).includes('Town 0'), 'several words');
+  const either = 'Remote within Canada or United States';
+  assert.ok(C.placeText([...towns, either].join(' | '), { find: 'canada' }).startsWith(either), '"or" phrases stay whole');
+  assert.ok(C.placeText('word '.repeat(40), { state: 'nj' }).endsWith('word\u2026 (full list includes New Jersey)'), 'one very long place');
+});
+
 test('saved listings: DC is not Washington state, and "remote ... United States" counts as remote', () => {
   const { MK, read } = load();
   let dc = 0, remote = 0;
   for (const { slug } of MK.fields) {
     for (const [company, title, place, states, isRemote] of read(`data/listings/${slug}.json`).rows) {
       const rest = place.replace(/washington,?\s*(district of columbia|d\.?\s?c\b\.?)/gi, '');
-      if (place.length < 90 && rest !== place && !/washington|\bWA\b|seattle|bellevue|redmond/i.test(rest)) {   /* longer places are cut off when saved */
+      if (place.length < 90 && rest !== place && !/washington|\bWA\b|seattle|bellevue|redmond/i.test(rest)) {   /* rows saved before places were kept whole stop at 90 */
         dc++;
         assert.ok(!states.includes('wa'), `${company}: ${title} at ${place}`);
       }
