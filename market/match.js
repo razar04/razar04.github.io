@@ -20,7 +20,7 @@ const FIELDS = {
     related: 'erp, sap, salesforce, crm, workday system, system implementation, system integration, requirement gathering, solution',
   },
   itops: {
-    named: 'it support, help desk, helpdesk, desktop support, technical support engineer, it technician, system administrator, network engineer, network administrator, devops, site reliability engineer, cloud engineer, infrastructure engineer, it operation, it manager, it director, service desk',
+    named: 'it support, help desk, helpdesk, desktop support, technical support engineer, it technician, system administrator, network engineer, network administrator, devops, site reliability engineer, cloud engineer, infrastructure engineer, it operation, it manager, it director, service desk, user support specialist, network support specialist',
     related: 'infrastructure, network, server, cloud, aws, azure, kubernetes, ticket, incident response, uptime, deployment',
   },
   pm: {
@@ -40,7 +40,7 @@ const FIELDS = {
     related: 'audit, tax, ledger, month end, reconciliation, invoice, gaap, financial statement, billing',
   },
   insurance: {
-    named: 'insurance agent, insurance broker, underwriter, underwriting, claims adjuster, claims examiner, claims analyst, claims specialist, actuary, actuarial, insurance producer, insurance',
+    named: 'insurance agent, insurance sales agent, insurance broker, underwriter, underwriting, claims adjuster, claims examiner, claims analyst, claims specialist, actuary, actuarial, insurance producer, insurance',
     related: 'claim, policyholder, premium, coverage',
   },
   hr: {
@@ -68,7 +68,7 @@ const FIELDS = {
     related: 'customer, client, support ticket, phone inquiry, complaint, retention, help customer',
   },
   logistics: {
-    named: 'supply chain, procurement, logistic, dispatcher, buyer, purchasing, inventory, warehouse manager, warehouse supervisor, distribution manager, fulfillment, demand planner, supply planner, production planner, sourcing manager, freight, transportation manager, import export, category manager',
+    named: 'supply chain, procurement, logistic, logistician, production and planning clerk, planning clerk, dispatcher, buyer, purchasing, inventory, warehouse manager, warehouse supervisor, distribution manager, fulfillment, demand planner, supply planner, production planner, sourcing manager, freight, transportation manager, import export, category manager',
     related: 'warehouse, shipping, vendor management, supplier, carrier, order, stock level, planner, sourcing, distribution',
   },
   mecheng: {
@@ -76,7 +76,7 @@ const FIELDS = {
     related: 'cad, solidwork, thermal, propulsion, mechanism, machine design, tolerance',
   },
   eleceng: {
-    named: 'electrical engineer, electrical engineering, controls engineer, electronic engineer, rf engineer, pcb designer, fpga engineer, power engineer, electrical design engineer, electrical',
+    named: 'electrical engineer, electrical engineering, controls engineer, electronic engineer, electronics engineer, rf engineer, pcb designer, fpga engineer, power engineer, electrical design engineer, electrical',
     related: 'circuit, pcb, fpga, rf, embedded hardware, plc, power system, wiring, schematic',
   },
   indeng: {
@@ -144,7 +144,7 @@ const SHORT = {
   ae: 'account executive', csm: 'customer success manager', tpm: 'technical program manager', ea: 'executive assistant', sysadmin: 'system administrator', dba: 'database administrator', hrbp: 'hr business partner',
 };
 /* plurals only, so "operations" meets "operation" and "business" or "analysis" stay as they are */
-const stem = w => (w.length > 3 && w.endsWith('s') && !/(ss|is|us|ics)$/.test(w) ? w.slice(0, -1) : w);
+const stem = w => (w.length > 4 && w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith('s') && !/(ss|is|us|ics)$/.test(w) ? w.slice(0, -1) : w);
 function tokens(text) {
   const clean = String(text || '').toLowerCase()
     .replace(/fp\s*&\s*a/g, 'fpa').replace(/p\s*&\s*l\b/g, 'p and l').replace(/a\/b/g, 'ab').replace(/&/g, ' and ')

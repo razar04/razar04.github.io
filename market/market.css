@@ -377,6 +377,15 @@ details.tbl>div{max-height:240px;overflow:auto}
 .wider span{display:flex;column-gap:14px}
 .wider a{display:inline-block;color:var(--accent);font-weight:600;padding:6px 0}
 .pay{font-size:13.5px;color:var(--ink2);margin-top:10px}
+.paytable{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.paytable th,.paytable td{text-align:right;vertical-align:top;padding:8px 0 8px 10px;border-top:1px solid var(--line)}
+.paytable tr>:first-child{text-align:left;padding-left:0}
+.paytable thead th{border-top:0;padding-top:0;font-size:12px;font-weight:500;color:var(--muted)}
+.paytable tbody th{font-weight:600;line-height:1.35}
+.paytable td{white-space:nowrap}
+.paytable small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.paytable .all th,.paytable .all td{color:var(--muted);font-weight:400}
+.sec .small a{color:var(--accent)}
 
 /* ---------- supporting sections ---------- */
 .ov-deep .ov-box{width:min(620px,100%)}

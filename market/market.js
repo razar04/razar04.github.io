@@ -452,6 +452,27 @@ function payLine(slug) {
   const when = new Date(`${mon} 1, 20${yy}`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   return h('p', { class: 'pay' }, 'Pay advertised in job ads: ', h('b', { text: pct(wage, 1) }), ` over a year, to ${when}.`);
 }
+/* what people in this kind of work earn now; BLS counts people in work, not offers in ads */
+function paySection(slug) {
+  const sec = h('section', { class: 'sec', id: 'pay' });
+  const row = (r, name, cls) => h('tr', { class: cls },
+    h('th', { scope: 'row' }, name, h('small', { text: `${C.headcount(r.jobs)} employed` })),
+    h('td', { text: C.money(r, 'median') }), h('td', { text: `${C.money(r, 'p25')}\u2013${C.money(r, 'p75')}` }));
+  const draw = () => {
+    const d = C.payFor(slug);
+    const body = !d ? [h('p', { class: 'small', text: C.payState() === 'failed' ? 'Pay figures didn\u2019t load.' : 'Loading pay figures\u2026' })] : [
+      h('table', { class: 'paytable' },
+        h('thead', {}, h('tr', {}, ['Job title', 'Typical', 'Middle half'].map(text => h('th', { scope: 'col', text })))),
+        h('tbody', {}, d.rows.map(r => row(r, r.name)), row(d.all, 'All US jobs', 'all'))),
+      h('p', { class: 'small', text: [`A year, across the US, ${d.month} ${d.year}. Typical is the middle earner.`, d.note, 'These are the closest government job titles, for people in work at every level of experience: not starting pay, and not pay offered in ads.'].filter(Boolean).join(' ') }),
+      h('p', { class: 'small' }, h('a', { href: 'https://www.bls.gov/oes/', target: '_blank', rel: 'noopener', 'data-f': 'pay-source', text: 'Bureau of Labor Statistics' }),
+        `, retrieved ${fullDate(d.retrieved)}. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.`)];
+    keepFocus(sec, () => sec.replaceChildren(...[h('h3', { text: 'What it pays' }), body, payLine(slug)].flat().filter(Boolean)));
+  };
+  draw();
+  if (C.payState() !== 'ready') C.loadPay().then(() => sec.isConnected && draw());
+  return sec;
+}
 function drawSide() {
   const sel = ui.sel, f = mine(), v = C.verdict(sel, ui.kind), m = v.m, isAll = sel === 'all', own = !!f && sel === f;
   const stat = (x, label) => h('div', {}, h('b', { class: C.dir(x), text: pct(x) }), h('span', { text: label }));
@@ -469,8 +490,9 @@ function drawSide() {
       h('div', { class: 'd-head' }, h('b', { text: FIELD[sel].name }), h('div', {},
         isAll ? null : own ? h('span', { class: 'tag', text: 'Your field' }) : h('button', { type: 'button', class: 'make', text: f ? 'Switch to this' : 'This is my field', onclick: () => choose(sel) }),
         h('button', { type: 'button', class: 'close', 'aria-label': 'Close', text: '\u00D7', onclick: closeSheet }))),
-      head.filter(Boolean), isAll ? null : payLine(sel)),
+      head.filter(Boolean)),
     chartSection(),
+    isAll ? null : paySection(sel),
     !isAll && (own || !f) ? todoSection(sel) : null,
     isAll ? null : rolesSection(sel),
     isAll && !f ? h('section', { class: 'sec' }, h('button', { type: 'button', class: 'wide', style: 'margin-top:0', text: 'Find my field', onclick: pick })) : null].filter(Boolean)));
