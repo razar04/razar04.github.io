@@ -26,3 +26,24 @@ assert summary["us_roles"] == 3, summary["us_roles"]                 # one per t
 assert summary["duplicates_removed"] == 3, summary["duplicates_removed"]
 assert summary["open_by_field"] == {"data": 3}, summary["open_by_field"]
 print("ok")
+
+# Remote means fully remote. Ashby's "isRemote" is also true for hybrid roles; "workplaceType" tells them apart.
+import json  # noqa: E402
+import update_data  # noqa: E402
+
+
+def posting(kind, location):
+    return {"title": "Data Analyst", "publishedAt": "2026-12-20T12:00:00+00:00", "jobUrl": "https://example.com/" + str(kind),
+            "location": location, "isRemote": kind in ("Remote", "Hybrid"), "workplaceType": kind}
+
+
+update_data.get = lambda url: json.dumps({"jobs": [posting("Remote", "San Francisco"), posting("Hybrid", "San Francisco"),
+                                                   posting("OnSite", "San Francisco"), posting("Hybrid", "Remote - US")]})
+_, board = update_data.board(("a", "acme", "Acme"))
+assert [j["remote"] for j in board["jobs"]] == [True, False, False, False], board["jobs"]
+_, rows = listings.build([board], dt.date(2026, 12, 28), ["data"])
+marked = {(row[7], row[2]): row[4] for row in rows["data"]}
+assert marked[("https://example.com/Remote", "San Francisco")] == 1, marked
+assert marked[("https://example.com/Hybrid", "San Francisco")] == 0, marked
+assert marked[("https://example.com/Hybrid", "Remote - US")] == 1, marked   # the ad's own location says remote
+print("remote ok")

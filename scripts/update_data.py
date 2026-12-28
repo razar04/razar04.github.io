@@ -276,7 +276,7 @@ def board(item):
         elif kind == "a":
             jobs = [{"title": j["title"], "date": j.get("publishedAt"), "url": j.get("jobUrl"),
                      "locations": [j.get("location")] + [x.get("location") for x in j.get("secondaryLocations") or []],
-                     "remote": bool(j.get("isRemote"))}
+                     "remote": j.get("workplaceType") == "Remote"}   # "isRemote" is true for hybrid roles too
                     for j in json.loads(get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}"))["jobs"]]
             link = f"https://jobs.ashbyhq.com/{slug}"
         else:
