@@ -14,6 +14,7 @@ test('profile A: an operations manager in a chief of staff team gets several hon
   assert.ok(r.slugs.includes('mgmt') && r.slugs.includes('admin'), r.slugs.join());
   assert.strictEqual(r.clear, null, 'no single field clearly describes this job');
   assert.ok(r.items.slice(0, 3).every(i => i.why), 'every suggestion says why');
+  assert.match(r.items[0].why, /Your title says .business operations.; you mentioned /, 'the reason quotes the title and the description in their own words');
   assert.ok(look('Senior Manager, Business Operations').slugs.length >= 2, 'the title alone gives options too');
 });
 

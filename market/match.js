@@ -117,7 +117,7 @@ const SHARED = [
 /* work the 20 office fields leave out. It wins unless the title also clearly names one of the fields. */
 const OUTSIDE = 'nurse, nursing, physician, doctor, surgeon, dentist, dental, pharmacist, therapist, veterinarian, medical, clinical, teacher, teaching, professor, tutor, lecturer, school, lawyer, attorney, counsel, paralegal, legal, driver, courier, pilot, flight attendant, chef, cook, barista, bartender, waiter, waitress, electrician, plumber, carpenter, welder, mechanic, machinist, hvac technician, laborer, janitor, custodian, housekeeper, cleaner, security guard, police, firefighter, paramedic, social worker, counselor, librarian, nanny, childcare, caregiver, hairstylist, barber, cosmetologist, farmer, cashier, actor, musician, dancer, artist, athlete, chemist, biologist, lab technician, research scientist';
 
-const CAUTION = { mgmt: 'Indeed\u2019s examples for this field are shift and general managers, so it may not reflect office operations work.' };
+const CAUTION = { mgmt: 'Those are shift and general managers, so this may not reflect office operations work.' };
 
 /* ---------- words ---------- */
 const DROP = new Set(['senior', 'sr', 'snr', 'junior', 'jr', 'principal', 'i', 'ii', 'iii', 'iv']);
@@ -129,13 +129,14 @@ const SHORT = {
 };
 /* plurals only, so "operations" meets "operation" and "business" or "analysis" stay as they are */
 const stem = w => (w.length > 3 && w.endsWith('s') && !/(ss|is|us|ics)$/.test(w) ? w.slice(0, -1) : w);
-function words(text) {
+function tokens(text) {
   const clean = String(text || '').toLowerCase()
     .replace(/fp\s*&\s*a/g, 'fpa').replace(/p\s*&\s*l\b/g, 'p and l').replace(/a\/b/g, 'ab').replace(/&/g, ' and ')
     .replace(/\b(systems?|network|database|it|salesforce|crm) admin\b/g, '$1 administrator')
     .replace(/[^a-z0-9]+/g, ' ').trim();
-  return clean ? clean.split(' ').flatMap(w => (DROP.has(w) ? [] : (SHORT[w] || w).split(' '))).map(stem) : [];
+  return clean ? clean.split(' ').flatMap(w => (DROP.has(w) ? [] : (SHORT[w] || w).split(' '))).map(w => ({ key: stem(w), show: w })) : [];
 }
+const words = text => tokens(text).map(w => w.key);
 
 /* ---------- the phrase table ---------- */
 const list = text => text.split(',').map(x => words(x).join(' ')).filter(Boolean);
@@ -171,26 +172,35 @@ function phrases(tokens, known) {
   return out;
 }
 
+/* the person's own words that led here: the best one from the title, the best two from the description */
+function reason({ said, mentioned }) {
+  const quote = (list, n) => [...new Set([...list].sort((a, b) => b.points - a.points).map(x => `\u201c${x.own}\u201d`))].slice(0, n).join(' and ');
+  const parts = [said.length ? `your title says ${quote(said, 2)}` : '', mentioned.length ? `you mentioned ${quote(mentioned, 2)}` : ''].filter(Boolean).join('; ');
+  return parts.charAt(0).toUpperCase() + parts.slice(1);
+}
+
 /* returns { fit: 'good' | 'loose' | 'none' | 'empty', results: [{ slug, strong, why, note }] } */
 function match(title, duties) {
-  const t = words(title), d = words(duties);
+  const typed = tokens(title), about = tokens(duties);
+  const t = typed.map(w => w.key), d = about.map(w => w.key);
   if (!t.length && !d.length) return { fit: 'empty', results: [] };
   /* while someone is still typing, finish the last word if it can only be going one of a few ways */
   const last = t[t.length - 1];
   let typing = false;
   if (last && last.length >= 4 && !d.length && !vocabulary.has(last) && !outside.has(last)) {
     const full = [...vocabulary].filter(w => w.startsWith(last));
-    if (full.length && full.length <= 4) { t[t.length - 1] = full.sort((a, b) => a.length - b.length)[0]; typing = true; }
+    if (full.length && full.length <= 4) { const word = full.sort((a, b) => a.length - b.length)[0]; t[t.length - 1] = word; typed[typed.length - 1].show = word; typing = true; }
   }
   const scores = new Map();
   const add = (hits, inTitle) => hits.forEach(({ phrase, at }) => table.get(phrase).forEach(e => {
-    const s = scores.get(e.slug) || { slug: e.slug, score: 0, named: 0, described: 0, at: -1, why: null, weight: 0, note: null };
+    const s = scores.get(e.slug) || { slug: e.slug, score: 0, named: 0, described: 0, at: -1, said: [], mentioned: [], note: null };
     const points = (e.named ? (inTitle ? 6 : 3) : (inTitle ? 2 : 1)) - e.rank * 0.3;
     s.score += points;
     if (e.named && inTitle && !typing) s.named++;
     if (e.named && !inTitle) s.described++;
     if (inTitle) s.at = Math.max(s.at, at);
-    if (points > s.weight) { s.weight = points; s.why = inTitle ? `Your title says \u201c${phrase}\u201d` : `You mentioned \u201c${phrase}\u201d`; }
+    const own = (inTitle ? typed : about).slice(at, at + phrase.split(' ').length).map(w => w.show).join(' ');
+    (inTitle ? s.said : s.mentioned).push({ own, points });
     if (e.note) s.note = e.note;
     scores.set(e.slug, s);
   }));
@@ -204,7 +214,7 @@ function match(title, duties) {
   /* highest score first; on a tie, the word nearer the end of the title is usually the job itself */
   const ranked = [...scores.values()].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, 3);
   const results = ranked.map((s, i) => ({
-    slug: s.slug, why: s.why, note: s.note || CAUTION[s.slug] || null,
+    slug: s.slug, why: reason(s), note: s.note || CAUTION[s.slug] || null,
     strong: i === 0 && (s.named > 0 || s.described >= 2) && (ranked.length === 1 || s.score > ranked[1].score),
   }));
   return { fit: !results.length ? 'none' : results[0].strong ? 'good' : 'loose', results };
