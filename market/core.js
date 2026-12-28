@@ -6,7 +6,7 @@
      - A direction is stated only when it holds with and without holiday weeks. The wording lives in claims.js. */
 window.createCore = (MK, opts) => {   /* opts.today fixes the date, for tests */
 'use strict';
-const WIN = 8, DAY = 864e5, CL = window.claims;
+const WIN = 8, DAY = 864e5, CL = window.claims, MT = window.matcher;
 
 /* ---------- DOM ---------- */
 function add(el, kids) {
@@ -231,7 +231,7 @@ function overlay(cls, label, build, onClose) {
     if (!onTop()) return;
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key === 'Tab') {
-      const f = [...box.querySelectorAll('button,a[href],input,select,summary,[tabindex="0"]')].filter(x => x.offsetParent);
+      const f = [...box.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')].filter(x => x.offsetParent);
       if (!f.length) return;
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
@@ -249,38 +249,53 @@ function overlay(cls, label, build, onClose) {
   return close;
 }
 
-function searchFields(q) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [...MK.fields].sort((a, b) => a.name.localeCompare(b.name)).map(f => ({ f }));
-  return MK.fields.map(f => {
-    const name = f.name.toLowerCase(), terms = (f.words + ', ' + (MK.openings.titles[f.slug] || []).join(', ')).toLowerCase().split(/,\s*/);
-    const hay = name + ' ' + terms.join(' ');
-    if (!words.every(w => hay.includes(w))) return null;
-    const phrase = q.toLowerCase().trim(), term = terms.find(t => t.includes(phrase)) || terms.find(t => words.some(w => t.includes(w)));
-    return { f, term: name.includes(phrase) ? '' : term, score: (name.includes(phrase) ? 4 : 0) + (terms.includes(phrase) ? 3 : terms.some(t => t.startsWith(phrase)) ? 2 : 1) };
-  }).filter(Boolean).sort((a, b) => b.score - a.score);
+/* what the box shows: the matcher's suggestions, then any field whose own name matches what was typed */
+function searchFields(title, duties = '') {
+  if (!title.trim() && !duties.trim()) return { fit: 'empty', items: [...MK.fields].sort((a, b) => a.name.localeCompare(b.name)).map(f => ({ f })) };
+  const found = MT.match(title, duties);
+  const items = found.results.map(r => ({ f: FIELD[r.slug], why: r.why, note: r.note, strong: r.strong, suggested: true }));
+  const typed = MT.words(title);
+  const byName = typed.length ? MK.fields.filter(f => { const name = MT.words(f.name); return typed.every(t => name.some(n => n.startsWith(t))); }) : [];
+  for (const f of byName) if (!items.some(i => i.f === f)) items.push({ f, why: 'Field name' });
+  return { fit: found.fit === 'none' && byName.length ? 'name' : found.fit, items };
 }
+const FIT = { loose: 'No clear match. These are the nearest.', none: 'None of the 20 office fields fits that well. They come from Indeed\u2019s categories, so many jobs have none of their own.' };
 
 function picker({ state = '', title = 'What kind of work do you do?', askState = true, onPick }) {
   overlay('ov-picker', title, (box, close) => {
     const sel = h('select', { id: 'pk-state' }, h('option', { value: '', text: 'Skip for now' }),
       Object.entries(MK.states).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => h('option', { value: k, text: v })));
     sel.value = state;
-    const results = h('ul', { class: 'pk-list' });
+    const results = h('ul', { class: 'pk-list' }), message = h('p', { class: 'pk-msg' });
     const choose = slug => { close(); onPick(slug, sel.value); };
-    const input = h('input', { type: 'search', class: 'pk-input', placeholder: 'Try "data analyst" or "recruiter"', 'aria-label': 'Search by job title or field', autocomplete: 'off', oninput: () => { const n = draw(); announce(n ? plural(n, 'matching field') : 'No matching field'); }, onkeydown: e => { if (e.key === 'Enter') { const first = searchFields(input.value)[0]; first && choose(first.f.slug); } } });
+    const search = () => searchFields(input.value, about.value);
+    const refresh = () => { const found = draw(); announce(found.fit === 'none' ? FIT.none : plural(found.items.length, 'matching field')); };
+    /* Enter only picks a clear match; a loose one has to be chosen on purpose */
+    const enter = e => { if (e.key !== 'Enter') return; const { items } = search(); if (items[0] && (items[0].strong || (items.length === 1 && !items[0].suggested))) choose(items[0].f.slug); };
+    const input = h('input', { type: 'search', class: 'pk-input', placeholder: 'Your job title, e.g. "recruiter"', 'aria-label': 'Your job title, or a field name', autocomplete: 'off', oninput: refresh, onkeydown: enter });
+    const about = h('textarea', { class: 'pk-about', rows: 2, 'aria-label': 'What you do, in a few words', placeholder: 'e.g. reporting dashboards, stakeholder requests', oninput: refresh });
+    function row({ f, why, note, strong, suggested }) {
+      const m = metrics(f.slug), d = dir(m.yoy);
+      return h('li', {}, h('button', { type: 'button', onclick: () => choose(f.slug) },
+        h('span', { class: 'pk-name' }, f.name,
+          why ? h('small', { text: suggested ? `${strong ? 'Clear match' : 'Loose fit'}. ${why}.` : why }) : null,
+          suggested ? h('small', { text: f.examples ? `Indeed\u2019s examples: ${f.examples}` : 'Indeed gives no examples for this field.' }) : null,
+          note ? h('small', { text: note }) : null),
+        h('span', { class: 'pk-chg ' + d }, h('b', { text: pct(m.yoy) }), h('small', { text: 'new ads, 1 yr' }))));
+    }
     function draw() {
-      const found = searchFields(input.value);
-      results.replaceChildren(...found.map(({ f, term }) => {
-        const m = metrics(f.slug), d = dir(m.yoy);
-        return h('li', {}, h('button', { type: 'button', onclick: () => choose(f.slug) }, h('span', { class: 'pk-name' }, f.name, term ? h('small', { text: `includes ${term}` }) : null), h('span', { class: 'pk-chg ' + d }, h('b', { text: pct(m.yoy) }), h('small', { text: 'new ads, 1 yr' }))));
-      }));
-      if (!found.length) results.append(h('li', { class: 'pk-none', text: "No match. The 20 office fields come from Indeed's categories, and some jobs (such as product management) don't have their own. Try Project Management, Marketing or Management." }));
-      return found.length;
+      const found = search();
+      message.textContent = FIT[found.fit] || '';
+      message.hidden = !message.textContent;
+      results.replaceChildren(...found.items.map(row));
+      if (found.fit === 'none') results.append(h('li', {}, h('button', { type: 'button', class: 'pk-all', text: 'See all 20 fields', onclick: () => { input.value = ''; about.value = ''; draw(); input.focus(); } })));
+      return found;
     }
     add(box, [
       h('div', { class: 'pk-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'ov-x', 'aria-label': 'Close', onclick: close, text: '\u00D7' })),
-      input, results,
+      input,
+      h('details', { class: 'pk-more' }, h('summary', { text: 'Add what you do, for a better match' }), about, h('small', { text: 'Used only to match, in your browser. Not saved or sent.' })),
+      message, results,
       askState ? h('label', { class: 'pk-state', for: 'pk-state' }, h('span', {}, 'Your state ', h('small', { text: '(optional, saved on this device only)' })), sel) : null,
     ]);
     draw();

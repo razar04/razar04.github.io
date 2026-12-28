@@ -64,7 +64,12 @@ svg.ch{display:block;width:100%;overflow:visible;touch-action:pan-y;cursor:cross
 .pk-name small,.pk-chg small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
 .pk-chg{text-align:right;flex:none;font-variant-numeric:tabular-nums}
 .pk-chg.up b{color:var(--pos)}.pk-chg.down b{color:var(--neg)}
-.pk-none{padding:14px 12px;color:var(--ink2);font-size:14px}
+.pk-msg{margin-top:10px;color:var(--ink2);font-size:14px}
+.pk-more{flex:none;margin-top:6px;font-size:14px}
+.pk-more summary{min-height:36px;display:flex;align-items:center;cursor:pointer;color:var(--ink2)}
+.pk-about{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line-strong);background:var(--bg);font:inherit;font-size:16px;resize:vertical}
+.pk-more small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+.pk-list .pk-all{justify-content:center;font-weight:600}
 .pk-state{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:14px;font-size:14.5px;font-weight:600;flex-wrap:wrap}
 .pk-state small{font-weight:400;color:var(--muted)}
 .pk-state select{min-height:42px;border-radius:10px;border:1px solid var(--line-strong);background:var(--bg);padding:0 10px}
