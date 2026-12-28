@@ -405,7 +405,11 @@ function rolesSection(slug) {
     const found = C.spread(C.openings(slug, { place: ui.place, state: sc }));
     const item = r => {
       const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${r.loc}, ${C.ago(r.date)}` })];
-      return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text));
+      const elsewhere = r.others.filter(o => o.url);
+      const also = o => h('a', { href: o.url, target: '_blank', rel: 'noopener', text: o.loc, 'aria-label': `${r.title}, ${r.company}, ${o.loc}, ${C.ago(o.date)}` });
+      return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text),
+        elsewhere.length ? h('div', { class: 'also' }, h('span', { text: 'Also in' }), elsewhere.slice(0, 2).map(also),
+          elsewhere.length > 2 ? h('details', {}, h('summary', { text: `${elsewhere.length - 2} more` }), elsewhere.slice(2).map(also)) : null) : null);
     };
     sec.replaceChildren(...[heading(),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, places.map(([p, label]) => h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), text: `${label} ${C.openings(slug, { place: p, state: sc }).length}`, onclick: () => { ui.place = p; ui.more = false; draw(); } }))),

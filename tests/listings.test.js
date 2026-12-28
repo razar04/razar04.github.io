@@ -1,0 +1,70 @@
+/* Job identity, location, age, remote, level and link, checked together: nothing a filtered list shows
+   may come from an ad that fails the filter. */
+const test = require('node:test'), assert = require('node:assert');
+const { load } = require('./load');
+
+const DAY = 864e5;
+const LEVEL = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };
+const keyOf = (company, title) => company + '|' + title.toLowerCase();
+
+/* what the filter means, written out again here so the test doesn't lean on the code it checks */
+function passes([, , , states, remote, date, level], { days, place, state, level: wanted }, today) {
+  return Math.round((Date.parse(today) - Date.parse(date)) / DAY) <= days && LEVEL[wanted](level)
+    && (place === 'all' || (place === 'state' ? states.includes(state) : remote === 1));
+}
+
+function check(C, slug, raw, filter, today) {
+  const wanted = raw.filter(r => passes(r, filter, today));
+  const shown = C.openings(slug, filter);
+  const byLink = new Map();
+  for (const r of wanted) (byLink.get(r[7]) || byLink.set(r[7], []).get(r[7])).push(r);
+  const places = new Map();
+  for (const r of wanted) (places.get(keyOf(r[0], r[1])) || places.set(keyOf(r[0], r[1]), new Set()).get(keyOf(r[0], r[1]))).add(r[2]);
+  const where = `${slug} ${JSON.stringify(filter)}`;
+
+  assert.deepStrictEqual(new Set(shown.map(x => keyOf(x.company, x.title))), new Set(places.keys()), `roles differ: ${where}`);
+  assert.strictEqual(shown.length, places.size, `a role is shown twice: ${where}`);
+  for (const role of shown) {
+    const key = keyOf(role.company, role.title);
+    for (const ad of [role, ...role.others]) {
+      const source = (byLink.get(ad.url) || []).find(r => keyOf(r[0], r[1]) === key && r[2] === ad.loc && r[5] === ad.date);
+      assert.ok(source, `link shown for "${role.title}" at ${role.company} is not a matching ad: ${where}`);
+    }
+    assert.deepStrictEqual(new Set([role, ...role.others].map(a => a.loc)), places.get(key), `places differ for "${role.title}": ${where}`);
+  }
+  return shown.length;
+}
+
+test('real listings: every filter, field and state shows only matching ads', async () => {
+  const { MK, C, read } = load(), today = MK.openings.fetched.slice(0, 10);
+  let rolesChecked = 0;
+  for (const slug of C.SLUGS) {
+    await C.loadRoles(slug);
+    const raw = read(`data/listings/${slug}.json`).rows;
+    for (const days of [14, 30, 60]) for (const level of Object.keys(LEVEL)) {
+      for (const place of ['all', 'remote']) rolesChecked += check(C, slug, raw, { days, place, state: '', level }, today);
+      for (const state of Object.keys(MK.states)) rolesChecked += check(C, slug, raw, { days, place: 'state', state, level }, today);
+    }
+  }
+  assert.ok(rolesChecked > 1000, `only ${rolesChecked} roles checked, so the test proves nothing`);
+});
+
+test('same title in two places: each filter gets its own ad, date and link', async () => {
+  const rows = [
+    ['Acme', 'Data Analyst', 'New York, NY', ['ny'], 0, '2026-12-27', 2, 'https://example.com/ny'],
+    ['Acme', 'Data Analyst', 'Remote, California', ['ca'], 1, '2026-12-01', 2, 'https://example.com/ca'],
+    ['Acme', 'Data Analyst', 'Austin, TX', ['tx'], 0, '2026-10-01', 2, 'https://example.com/old-tx'],
+  ];
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  const only = filter => C.openings('data', filter);
+  const all = only({})[0];
+  assert.strictEqual(all.url, 'https://example.com/ny');
+  assert.deepStrictEqual(all.others.map(o => o.url), ['https://example.com/ca']);
+  assert.strictEqual(only({ place: 'state', state: 'ca' })[0].url, 'https://example.com/ca');
+  assert.strictEqual(only({ place: 'state', state: 'ca' })[0].date, '2026-12-01');
+  assert.strictEqual(only({ place: 'remote' })[0].url, 'https://example.com/ca');
+  assert.deepStrictEqual(only({ place: 'state', state: 'ny' })[0].others, []);
+  assert.deepStrictEqual(only({ place: 'state', state: 'tx' }), [], 'an ad older than the window must not count');
+  assert.deepStrictEqual(only({ days: 14, place: 'state', state: 'ca' }), []);
+});

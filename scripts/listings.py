@@ -131,7 +131,7 @@ def build(boards, today, slugs):
     [company, title, place, states, remote, date, level, url].
     """
     rows = {slug: [] for slug in slugs}
-    seen, totals, titles, analysts = set(), collections.Counter(), collections.defaultdict(collections.Counter), collections.Counter()
+    seen, linked, totals, titles, analysts = set(), set(), collections.Counter(), collections.defaultdict(collections.Counter), collections.Counter()
     us_roles = unmatched = duplicates = 0
     for board in boards:
         company = board["company"]
@@ -140,30 +140,39 @@ def build(boards, today, slugs):
             if where is None:
                 continue
             title = " ".join(job["title"].split())
+            slug = next((s for s, pattern in RULES if pattern.search(title)), None)
+            # Counting: the same title, at one employer, in one place, is one role however many ads it has.
             key = (company, title.lower(), tuple(where[0]), where[1])
             if key in seen:
                 duplicates += 1
-                continue
-            seen.add(key)
-            us_roles += 1
-            slug = next((s for s, pattern in RULES if pattern.search(title)), None)
-            if re.search(r"\banalyst\b", title, re.I):
-                analysts[slug or "other"] += 1
+            else:
+                seen.add(key)
+                us_roles += 1
+                if re.search(r"\banalyst\b", title, re.I):
+                    analysts[slug or "other"] += 1
+                if not slug:
+                    unmatched += 1
+                else:
+                    totals[slug] += 1
+                    base = re.split(r"\s*[,\-\u2013\u2014(|:]\s*", title)[0]
+                    base = re.sub(r"\b(senior|sr\.?|junior|jr\.?|staff|principal|lead|associate|head of|director,?|i{1,3}|iv)\b", "", base, flags=re.I)
+                    base = " ".join(base.split()).strip(" ,.-")
+                    if 3 < len(base) < 40:
+                        titles[slug][base.lower()] += 1
+            # Listing: every ad that can be shown keeps its own row and link, even when its title repeats.
+            # This runs after counting on purpose, so an ad that can't be shown never hides one that can.
             if not slug:
-                unmatched += 1
                 continue
-            totals[slug] += 1
-            base = re.split(r"\s*[,\-\u2013\u2014(|:]\s*", title)[0]
-            base = re.sub(r"\b(senior|sr\.?|junior|jr\.?|staff|principal|lead|associate|head of|director,?|i{1,3}|iv)\b", "", base, flags=re.I)
-            base = " ".join(base.split()).strip(" ,.-")
-            if 3 < len(base) < 40:
-                titles[slug][base.lower()] += 1
             url = job.get("url") or ""
             if not job.get("date") or not url.startswith(("https://", "http://")):  # never link to anything but a web page
                 continue
             posted = dt.datetime.fromisoformat(job["date"].replace("Z", "+00:00")).date()
             if not -1 <= (today - posted).days <= KEEP_DAYS:  # too old, or dated in the future
                 continue
+            ad = (url, *key[1:])
+            if ad in linked:
+                continue
+            linked.add(ad)
             place = " / ".join(x for x in dict.fromkeys((x or "").strip() for x in job["locations"]) if x)
             rows[slug].append([company, title, place[:90], where[0], where[1], posted.isoformat(), level(title), url])
     for slug in rows:

@@ -1,0 +1,16 @@
+/* Loads the page's own scripts in Node, reading data from disk, so tests exercise the real code. */
+const fs = require('node:fs'), path = require('node:path');
+
+const MARKET = path.join(__dirname, '..', 'market');
+const read = file => JSON.parse(fs.readFileSync(path.join(MARKET, file), 'utf8'));
+
+/* listings: optional stand-in for data/listings/<field>.json. today: fixes the date so results don't drift. */
+function load({ listings, today } = {}) {
+  global.window = global.window || {};
+  global.fetch = async url => ({ ok: true, json: async () => (listings ? listings(url) : read(url)) });
+  require(path.join(MARKET, 'core.js'));
+  const MK = read('data/app.json');
+  return { MK, read, C: window.createCore(MK, { today: today || MK.openings.fetched.slice(0, 10) }) };
+}
+
+module.exports = { load, MARKET };

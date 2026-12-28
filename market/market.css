@@ -232,8 +232,12 @@ h1{font-size:clamp(32px,3.5vw,46px);line-height:1.06;font-weight:700}
 details.tbl summary{cursor:pointer;font-size:13px;color:var(--muted);margin-top:8px;padding:4px 0}
 details.tbl>div{max-height:240px;overflow:auto}
 .roles{margin-top:8px}
-.roles a{display:block;text-decoration:none;padding:10px 0;border-top:1px solid var(--line)}
-.roles a:hover b{color:var(--accent)}
+.roles li>a{display:block;text-decoration:none;padding:10px 0;border-top:1px solid var(--line)}
+.roles li>a:hover b{color:var(--accent)}
+.roles .also{display:flex;flex-wrap:wrap;column-gap:12px;font-size:12.5px;margin:-6px 0 8px}
+.roles .also a,.roles .also summary{display:inline-block;color:var(--accent);padding:3px 0;cursor:pointer}
+.roles .also details[open]{flex-basis:100%}
+.roles .also details a{margin-right:12px}
 .roles b{display:block;font-size:14px;font-weight:600;line-height:1.35}
 .roles span{font-size:12.5px;color:var(--muted)}
 .more{min-height:36px;font-size:13.5px;font-weight:700;color:var(--accent)}

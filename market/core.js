@@ -4,7 +4,7 @@
      - A "reading" is the average of the last 8 weekly values, so one odd week can't change the story.
      - Changes compare one 8-week reading with another (3 months = 13 weeks back, 1 year = 52, 3 years = 156).
      - A move only counts as rising or falling when it is bigger than 4% (about the size of normal wobble). */
-window.createCore = MK => {
+window.createCore = (MK, opts) => {   /* opts.today fixes the date, for tests */
 'use strict';
 const WIN = 8, BAND = 4, DAY = 864e5;
 
@@ -48,7 +48,7 @@ const pct = (v, d = 0) => { const r = Number(v.toFixed(d)); return (r > 0 ? '+' 
 const date = (iso, o = { month: 'short', day: 'numeric' }) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', o);
 const monthYear = iso => date(iso, { month: 'short', year: 'numeric' });
 const fullDate = iso => date(iso, { month: 'short', day: 'numeric', year: 'numeric' });
-const today = () => new Date().toLocaleDateString('en-CA');   /* the visitor's own day, as YYYY-MM-DD */
+const today = () => (opts && opts.today) || new Date().toLocaleDateString('en-CA');   /* the visitor's own day, as YYYY-MM-DD */
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const plural = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
@@ -122,7 +122,7 @@ const seasonYears = () => { const y = +MK.meta.through.slice(0, 4); return `${y 
 const againstAverage = v => `${Math.abs(Math.round(v))}% ${v < 0 ? 'below' : 'above'} average`;
 
 /* ---------- open roles from tracked employers, fetched one field at a time ---------- */
-const rows = {}, pending = {}, failed = new Set(), merged = new Map();
+const rows = {}, pending = {}, failed = new Set(), parsed = new Map();
 function loadRoles(slug) {
   if (rows[slug]) return Promise.resolve(true);
   failed.delete(slug);
@@ -139,25 +139,27 @@ const age = iso => Math.max(0, Math.round((new Date(today() + 'T12:00:00') - new
 const ago = iso => { const d = age(iso); return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
 const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote, date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
 const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };
-/* the same title at the same employer is one role, however many cities it is listed in */
-function roles(slug) {
+/* One row is one ad. Filters look at single ads; only afterwards are ads with the same title at the same
+   employer shown as one role. So a place, date, level or remote filter can't lead to an ad that fails it. */
+function ads(slug) {
   if (!rows[slug]) return [];
-  if (!merged.has(slug)) {
-    const by = new Map();
-    for (const row of rows[slug]) {
-      const r = toRole(row), key = r.company + '|' + r.title.toLowerCase(), was = by.get(key);
-      if (!was) { by.set(key, { ...r, locs: [r.loc] }); continue; }
-      was.states = [...new Set([...was.states, ...r.states])];
-      if (!was.locs.includes(r.loc)) was.locs.push(r.loc);
-      if (r.remote === 1) was.remote = 1;
-    }
-    merged.set(slug, [...by.values()].map(x => ({ ...x, loc: x.locs.length > 1 ? `${x.locs[0]} + ${x.locs.length - 1} more` : x.locs[0] })));
-  }
-  return merged.get(slug);
+  if (!parsed.has(slug)) parsed.set(slug, rows[slug].map(toRole).sort((a, b) => b.date.localeCompare(a.date)));
+  return parsed.get(slug);
 }
-function openings(slug, { days = 30, place = 'all', state = '', level = 'any' } = {}) {
-  return roles(slug).filter(r => age(r.date) <= days && LEVELS[level](r.lv)
-    && (place === 'all' || (place === 'state' ? r.states.includes(state) : r.remote === 1)));
+/* the newest ad stands for the role; each other place keeps a link of its own */
+function group(list) {
+  const by = new Map();
+  for (const ad of list) {
+    const key = ad.company + '|' + ad.title.toLowerCase(), was = by.get(key);
+    if (!was) { by.set(key, { ...ad, others: [] }); continue; }
+    was.states = [...new Set([...was.states, ...ad.states])];
+    if (ad.loc !== was.loc && !was.others.some(o => o.loc === ad.loc)) was.others.push(ad);
+  }
+  return [...by.values()];
+}
+function openings(slug, { days = 30, place = 'all', state = '', level = 'any', after = '' } = {}) {
+  return group(ads(slug).filter(r => age(r.date) <= days && r.date > after && LEVELS[level](r.lv)
+    && (place === 'all' || (place === 'state' ? r.states.includes(state) : r.remote === 1))));
 }
 const counts = (slug, state, days = 30) => ({
   all: openings(slug, { days }).length, state: state ? openings(slug, { days, place: 'state', state }).length : 0, remote: openings(slug, { days, place: 'remote' }).length,
@@ -229,7 +231,7 @@ function visit(st) {
 /* rank among the fields in a saved snapshot; column 0 to 3 = 3 months, 1 year, 3 years, since 2020 */
 const rankThen = (table, slug, i) => SLUGS.filter(x => table[x]).sort((a, b) => table[b][i] - table[a][i]).indexOf(slug) + 1;
 function since(slug, prior, state) {
-  const newer = openings(slug, { days: 60 }).filter(r => r.date > prior.day);
+  const newer = openings(slug, { days: 60, after: prior.day });
   const was = prior.through < MK.meta.through ? prior.v.new[slug] : null;
   return {
     last: prior.day, capped: age(prior.day) > 60, ready: rolesState(slug) === 'ready',

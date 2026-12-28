@@ -104,7 +104,9 @@ def build(data, raw, today):
 
     app = {
         "meta": {"through": latest, "built": data["built"]},
-        "fields": [{"slug": s, "name": n, "short": short, "words": words, "wage": by_name[n]["wage"]} for s, n, short, words in FIELDS],
+        # examples: Indeed's own sample job titles, shown so people can see what a field really holds
+        "fields": [{"slug": s, "name": n, "short": short, "words": words, "examples": by_name[n].get("examples", ""), "wage": by_name[n]["wage"]}
+                   for s, n, short, words in FIELDS],
         "states": listings.STATES,
         "dates": dates,
         "series": series,
@@ -176,8 +178,8 @@ def validate(app, rows, data):
     bad = [r for r in found if not (r[7].startswith(("https://", "http://")) and 0 <= (today - dt.date.fromisoformat(r[5])).days + 1 <= listings.KEEP_DAYS + 1
                                     and r[1] and all(s in listings.STATES for s in r[3]))]
     check("Every listed role has a title, a web link and a recent date", not bad, bad[:2])
-    repeats = sum(len(field) - len({(r[0], r[1].lower(), tuple(r[3]), r[4]) for r in field}) for field in rows.values())
-    check("No role is listed twice", repeats == 0, repeats)
+    repeats = sum(len(field) - len({(r[7], r[1].lower(), tuple(r[3]), r[4]) for r in field}) for field in rows.values())
+    check("No ad is listed twice", repeats == 0, repeats)
     return checks
 
 
