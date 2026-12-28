@@ -1,273 +1,518 @@
-{
-const $ = i => document.getElementById(i), NS = 'http://www.w3.org/2000/svg';
-const el = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const k in a) k === 'text' ? e.textContent = a[k] : e.setAttribute(k, a[k]); e.append(...kids); return e; };
-const sv = (t, a = {}, text) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; return e; };
-const num = v => Math.round(v).toLocaleString('en-US'), sign = (v, d = 0) => (v > 0 ? '+' : '') + v.toFixed(d) + '%';
-let Y = '';
-const K = v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? Math.round(v / 1e3) + 'K' : num(v);
-const date = (d, o = { month: 'long', day: 'numeric', year: 'numeric' }) => new Date(d + 'T12:00').toLocaleDateString('en-US', o);
-const month = d => date(d, { month: 'long', year: 'numeric' });
-const STATES = { al:'Alabama',ak:'Alaska',az:'Arizona',ar:'Arkansas',ca:'California',co:'Colorado',ct:'Connecticut',de:'Delaware',dc:'the District of Columbia',fl:'Florida',ga:'Georgia',hi:'Hawaii',id:'Idaho',il:'Illinois',in:'Indiana',ia:'Iowa',ks:'Kansas',ky:'Kentucky',la:'Louisiana',me:'Maine',md:'Maryland',ma:'Massachusetts',mi:'Michigan',mn:'Minnesota',ms:'Mississippi',mo:'Missouri',mt:'Montana',ne:'Nebraska',nv:'Nevada',nh:'New Hampshire',nj:'New Jersey',nm:'New Mexico',ny:'New York',nc:'North Carolina',nd:'North Dakota',oh:'Ohio',ok:'Oklahoma',or:'Oregon',pa:'Pennsylvania',ri:'Rhode Island',sc:'South Carolina',sd:'South Dakota',tn:'Tennessee',tx:'Texas',ut:'Utah',vt:'Vermont',va:'Virginia',wa:'Washington state',wv:'West Virginia',wi:'Wisconsin',wy:'Wyoming' };
-const POS = { ak:[1,1],me:[1,12],vt:[2,11],nh:[2,12],wa:[3,2],id:[3,3],mt:[3,4],nd:[3,5],mn:[3,6],il:[3,7],wi:[3,8],mi:[3,9],ny:[3,10],ri:[3,11],ma:[3,12],or:[4,2],nv:[4,3],wy:[4,4],sd:[4,5],ia:[4,6],in:[4,7],oh:[4,8],pa:[4,9],nj:[4,10],ct:[4,11],ca:[5,2],ut:[5,3],co:[5,4],ne:[5,5],mo:[5,6],ky:[5,7],wv:[5,8],va:[5,9],md:[5,10],de:[5,11],az:[6,3],nm:[6,4],ks:[6,5],ar:[6,6],tn:[6,7],nc:[6,8],sc:[6,9],dc:[6,10],ok:[7,5],la:[7,6],ms:[7,7],al:[7,8],ga:[7,9],hi:[8,1],tx:[8,5],fl:[8,10] };
-const GROUPS = [
-  ['Software Development','IT Systems & Solutions','IT Infrastructure, Operations & Support','Data & Analytics','Project Management','Scientific Research & Development'],
-  ['Data & Analytics','Accounting','Banking & Finance','Insurance','Project Management','Management','Social Science'],
-  ['Marketing','Media & Communications','Arts & Entertainment','Sales','Project Management'],
-  ['Sales','Customer Service','Retail','Insurance','Banking & Finance','Management'],
-  ['Human Resources','Administrative Assistance','Legal','Management','Project Management','Accounting'],
-  ['Mechanical Engineering','Electrical Engineering','Civil Engineering','Industrial Engineering','Architecture','Aviation','Production & Manufacturing'],
-  ['Construction','Installation & Maintenance','Production & Manufacturing','Loading & Stocking','Logistic Support','Driving','Cleaning & Sanitation'],
-  ['Physicians & Surgeons','Nursing','Therapy','Medical Technician','Medical Information','Pharmacy','Dental','Personal Care & Home Health'],
-  ['Education & Instruction','Childcare','Community & Social Service','Social Science','Personal Care & Home Health'],
-  ['Food Preparation & Service','Hospitality & Tourism','Retail','Cleaning & Sanitation','Customer Service','Security & Public Safety'],
-];
-const METROS = ['New York','Los Angeles','Chicago','Dallas','Houston','Washington-','Philadelphia','Miami','Atlanta','Boston','Phoenix','San Francisco','Seattle','Minneapolis','Denver','Austin'];
+/* Loads the data, then draws the page: a plain answer first, then the comparison board and the detail panel.
+   The opening says where you stand; the board says compared with what; the panel says where it is heading and what to do. */
+(() => {
+'use strict';
+const byId = id => document.getElementById(id);
+const bootBox = byId('boot');
 
-const tip = $('tip');
-function hint(node, make) {
-  const show = e => {
-    const [a, b] = make(e); tip.replaceChildren(el('b', { text: a }), b || ''); tip.style.opacity = 1;
-    const box = node.getBoundingClientRect(), x = e.clientX ?? box.left + box.width / 2, y = e.clientY ?? box.top;
-    tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, x + 14)) + 'px';
-    tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + 'px';
+function fail(error) {
+  console.error(error);
+  for (const id of ['open', 'app', 'foot', 'search']) byId(id).hidden = true;
+  const say = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+  const again = say('button', 'Try again');
+  again.type = 'button'; again.className = 'retry'; again.addEventListener('click', () => location.reload());
+  bootBox.replaceChildren(say('h1', 'US job market'), say('p', 'The figures didn\u2019t load. Check your connection and try again.'), again);
+  bootBox.setAttribute('role', 'alert');
+  bootBox.hidden = false;
+}
+
+fetch('data/app.json')
+  .then(r => { if (!r.ok) throw new Error(`data/app.json: ${r.status}`); return r.json(); })
+  .then(start)
+  .catch(fail);
+
+function start(MK) {
+const C = window.createCore(MK);
+const SECTIONS = window.createSections(C);
+const { h, s, pct, date, fullDate, ordinal, plural, has, FIELD, SLUGS, BAND } = C;
+const st = C.store();
+
+/* one choice of time span drives the squares, the ranks, the board and the chart */
+const LENSES = {
+  q: { label: '3 months', over: 'over the past 3 months', bench: '3 months ago', then: 'three months ago', range: '3M' },
+  yoy: { label: '1 year', over: 'over the past year', bench: 'A year ago', then: 'a year ago', range: '1Y' },
+  y3: { label: '3 years', over: 'over 3 years', bench: '3 years ago', then: 'three years ago', range: '3Y' },
+  level: { label: 'Since 2020', over: 'against before the pandemic', bench: 'Before the pandemic', then: 'before the pandemic', range: 'All' },
+};
+const KEYS = Object.keys(LENSES);
+const RANGES = { '3M': 13, '6M': 26, '1Y': 52, '2Y': 104, '3Y': 156, '5Y': 260, All: MK.dates.length - C.WIN };
+const state = () => st.get().state || '';
+const mine = () => st.get().field || '';
+const extras = () => st.get().compare || [];
+
+/* a shared link (#f=data&s=nj) becomes "your field" only if you don't have one yet */
+const linked = key => new URLSearchParams(key.includes('=') ? key : '');
+const fromLink = linked(location.hash.slice(1));
+let linkField = SLUGS.includes(fromLink.get('f')) ? fromLink.get('f') : '';
+if (linkField) {
+  if (has(MK.states, fromLink.get('s')) && !state()) st.set({ state: fromLink.get('s') });
+  if (!mine()) st.set({ field: linkField });
+}
+/* what this person saw on an earlier day, if they have been here before */
+const prior = C.visit(st);
+
+const ui = { sel: mine() || 'all', lens: 'yoy', kind: 'new', range: '1Y', mode: 'change', from: null, to: null, showAll: true, place: 'all', more: false };
+const THEME = { brand: 'Raza Ali \u00B7 US job market', bg: '#ffffff', fg: '#101225', muted: '#666a84', accent: '#4f46e5', head: 'Archivo, system-ui', body: 'Archivo, system-ui', headWeight: 700 };
+const val = (slug, key) => { const m = C.metrics(slug, ui.kind); return key === 'level' ? m.level - 100 : m[key]; };
+const rankOf = (slug, key) => C.rank(slug, ui.kind, key);
+const sheetMode = () => matchMedia('(max-width:1060px)').matches;
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const glide = () => calm() ? 'auto' : 'smooth';
+const side = byId('side'), scrim = byId('scrim'), view = byId('view'), openBox = byId('open');
+const noun = f => f === 'all' ? '' : f === 'data' ? 'analytics ' : FIELD[f].name.toLowerCase().replace(/^it /, 'IT ') + ' ';
+const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
+/* redraws part of the page and leaves keyboard focus on the same control, or failing that on a neighbour */
+function keepFocus(box, draw) {
+  const a = document.activeElement, key = a && box.contains(a) ? a.dataset.f : undefined;
+  draw();
+  if (key === undefined || box.contains(document.activeElement)) return;
+  const all = [...box.querySelectorAll('[data-f]')];
+  const next = all.find(x => x.dataset.f === key) || (key.startsWith('roles-') && all.find(x => x.dataset.f === 'roles-title')) || all[all.length - 1];
+  next && next.focus({ preventScroll: true });
+}
+/* somewhere to land after choosing or jumping: a heading takes focus without joining the tab order */
+const land = el => { if (!el) return; el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); };
+
+/* a move one point either side of the 4% line is a close call, and says so */
+function momentum(q) {
+  const r = Math.round(q), size = Math.abs(r);
+  if (size === BAND) return `Steady, close to ${r > 0 ? 'rising' : 'falling'}`;
+  if (size === BAND + 1) return `${r > 0 ? 'Rising' : 'Falling'}, only just`;
+  return C.DIRWORD[C.dir(q)];
+}
+
+/* draws a part that lists open roles, and draws it again once that field's list has arrived */
+function withRoles(slugs, el, draw) {
+  draw();
+  const missing = slugs.filter(x => C.rolesState(x) === 'loading');
+  if (missing.length) Promise.all(missing.map(C.loadRoles)).then(() => el.isConnected && draw());
+}
+
+/* ---------- choosing ---------- */
+function choose(slug, stateCode) {
+  st.set({ field: slug, ...(stateCode === undefined ? {} : { state: stateCode }), compare: extras().filter(x => x !== slug) });
+  st.set({ last: { ...st.get().last, field: slug } });
+  ui.sel = slug; ui.place = 'all'; ui.more = false;
+  render(); window.scrollTo({ top: 0, behavior: 'instant' }); side.scrollTop = 0;
+  land(openBox.querySelector('h1'));
+}
+const pick = () => C.picker({ state: state(), title: 'What kind of work do you do?', onPick: choose });
+function select(slug, open = true) {
+  ui.sel = slug; ui.place = 'all'; ui.more = false;
+  markRows(); drawFour(); drawSide(); side.scrollTop = 0;
+  if (open && sheetMode()) openSheet();
+  else if (open) C.announce(`${FIELD[slug].name} is shown in the detail panel`);
+}
+function setLens(k) {
+  ui.lens = k; ui.range = LENSES[k].range; ui.mode = k === 'level' ? 'level' : 'change';
+  squares && squares.draw(); drawBoard(true); drawFour(); drawSide();
+}
+let opener = null;
+/* while the panel covers a small screen, nothing behind it can be tabbed to or read out */
+function behind(off) {
+  for (const el of [document.querySelector('.top'), openBox, view, byId('foot'), byId('stale'), document.querySelector('.skip')]) el.inert = off;
+  if (off) { side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); } else { side.removeAttribute('role'); side.removeAttribute('aria-modal'); }
+}
+function openSheet() {
+  if (!side.classList.contains('open')) opener = document.activeElement;
+  side.classList.add('open'); scrim.hidden = false; document.body.classList.add('locked'); behind(true);
+  setTimeout(() => { const c = side.querySelector('.close'); c && c.focus({ preventScroll: true }); }, 40);
+}
+function closeSheet() {
+  if (!side.classList.contains('open')) return;
+  side.classList.remove('open'); scrim.hidden = true; document.body.classList.remove('locked'); behind(false);
+  opener && opener.isConnected && opener.focus && opener.focus({ preventScroll: true });
+}
+scrim.addEventListener('click', closeSheet);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.ov')) closeSheet(); });
+matchMedia('(max-width:1060px)').addEventListener('change', e => { if (!e.matches) closeSheet(); });
+
+/* ---------- supporting sections ---------- */
+let closeSection = null;
+function openSection(id) {
+  const d = SECTIONS.find(x => x.id === id);
+  if (!d) return;
+  closeSection && closeSection();
+  closeSection = C.overlay('ov-deep', d.title, (box, close) => {
+    box.append(h('div', { class: 'pk-head' }, h('h2', { text: d.title }), h('button', { type: 'button', class: 'ov-x', 'aria-label': 'Close', text: '\u00D7', onclick: close })),
+      h('div', { class: 'd-body' }, d.render({ state: state() })));
+  }, () => { closeSection = null; const key = location.hash.slice(1); if (has(LINKS, key) && LINKS[key] === id) clearHash(); });
+}
+/* links from the earlier page, such as /market/#cuts, still land in the right place */
+const LINKS = { wider: 'wider', employers: 'employers', hiring: 'employers', timing: 'timing', applications: 'applications', competition: 'applications', odds: 'applications',
+  places: 'places', where: 'places', layoffs: 'layoffs', cuts: 'layoffs', unemployment: 'unemployment', true: 'unemployment', ai: 'ai', method: 'method' };
+function follow() {
+  const key = location.hash.slice(1);
+  if (has(LINKS, key)) return openSection(LINKS[key]);
+  closeSection && closeSection();
+  if (key === 'map' || key === 'compare') byId('compare').scrollIntoView();
+  else if (key === 'field') window.scrollTo({ top: 0, behavior: 'instant' });
+  else if (SLUGS.includes(linked(key).get('f'))) {
+    const slug = linked(key).get('f');
+    clearHash();
+    if (!mine()) choose(slug);
+    else { select(slug); if (!sheetMode()) byId('app').scrollIntoView(); }
+  }
+}
+
+/* from a short answer at the top to the detail behind it */
+function jump(where) {
+  if (where === 'stand') { const card = byId('rank'); card.scrollIntoView({ behavior: glide() }); return land(card.querySelector('h2')); }
+  select(mine(), false);
+  const go = () => {
+    const t = where === 'next' ? side.querySelector('#todo') : null;
+    side.scrollTo({ top: t ? t.offsetTop - 8 : 0, behavior: glide() });
+    land(t ? t.querySelector('h3') : side.querySelector('h2'));
   };
-  node.addEventListener('pointermove', show); node.addEventListener('focus', show);
-  for (const x of ['pointerleave', 'blur']) node.addEventListener(x, () => { tip.style.opacity = 0; });
+  if (sheetMode()) { openSheet(); setTimeout(go, 340); }
+  else { byId('app').scrollIntoView({ behavior: glide() }); go(); }
 }
 
-fetch('data/market.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(run).catch(e => { console.error(e); $('bad').style.display = 'block'; });
-
-function run(d) {
-  const p = d.postings, F = d.fred, C = d.challenger, B = d.boards, fields = p.fields;
-  Y = C.report.slice(-4); const PY = +Y - 1;
-  const last = k => F[k].at(-1)[1], when = k => F[k].at(-1)[0];
-  const ago = k => { const t = new Date(when(k) + 'T12:00'); t.setFullYear(t.getFullYear() - 1); const s = t.toISOString().slice(0, 10); return F[k].filter(x => x[0] <= s).at(-1)[1]; };
-  const avg = (k, y) => { const v = F[k].filter(x => x[0].startsWith(y)).map(x => x[1]); return v.reduce((a, b) => a + b, 0) / v.length; };
-  const since = (k, better) => { const now = last(k), old = F[k].slice(0, -1).filter(x => better(x[1], now)).at(-1); return old ? month(old[0]) : 'at least 2019'; };
-  const field = n => fields.find(f => f.name === n);
-
-  /* ---------- headline ---------- */
-  const lowFire = last('layoff_rate') <= avg('layoff_rate', '2019'), lowHire = last('hires_rate') < avg('hires_rate', '2019'), longer = last('weeks_out') > ago('weeks_out');
-  $('h1').textContent = lowFire && lowHire ? 'Layoffs are low. So is hiring.' : lowFire ? 'Layoffs are low and hiring is strong.' : lowHire ? 'Layoffs are up and hiring is slow.' : 'More layoffs, but plenty of hiring.';
-  $('lead').textContent = `Unemployment is ${last('unemployment').toFixed(1)}%, which sounds ${last('unemployment') < 4.5 ? 'fine' : 'rough'}. But the typical person out of work has been looking for ${last('weeks_out').toFixed(1)} weeks, ${longer ? 'up' : 'down'} from ${ago('weeks_out').toFixed(1)} a year ago.`;
-  const kpis = [
-    ['Unemployment rate', 'unemployment', v => v.toFixed(1) + '%'], ['Job openings', 'openings', v => (v / 1e3).toFixed(1) + 'M'],
-    ['Workers hired in a month', 'hires_rate', v => v.toFixed(1) + '%'], ['Workers laid off in a month', 'layoff_rate', v => v.toFixed(1) + '%'],
-    ['Typical weeks out of work', 'weeks_out', v => v.toFixed(1)]];
-  $('kpi').replaceChildren(...kpis.map(([t, k, f]) => {
-    const pts = F[k].filter(x => x[0] >= '2022'), v = pts.map(x => x[1]), a = Math.min(...v), b = Math.max(...v), W = 200;
-    const xy = pts.map((q, i) => [i / (pts.length - 1) * W, 30 - (q[1] - a) / (b - a || 1) * 26]);
-    const s = sv('svg', { viewBox: `0 0 ${W} 34`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${t} since 2022` });
-    s.append(sv('path', { d: 'M' + xy.map(q => q.map(n => n.toFixed(1)).join(' ')).join('L'), fill: 'none', stroke: '#8fa8d2', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
-    hint(s, e => { const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX ?? r.right) - r.left) / r.width * (pts.length - 1)))); return [f(pts[i][1]), month(pts[i][0])]; });
-    return el('li', {}, el('span', { text: t }), el('b', { text: f(last(k)) }), el('small', { text: `${month(when(k))}. A year earlier: ${f(ago(k))}` }), s);
-  }));
-
-  /* ---------- takeaways: each one only appears while the numbers still support it ---------- */
-  const names = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l.at(-1) : l[0], low = fields.slice(-5).reverse(), top = fields.slice(0, 5);
-  const soft = field('Software Development'), hands = fields.filter(f => f.now < 100).length, L = [];
-  if (lowFire && lowHire) L.push(['If you have a job, it looks safer than the headlines suggest.', `About ${last('layoff_rate').toFixed(1)}% of workers are laid off in a month, compared with ${avg('layoff_rate', '2019').toFixed(1)}% in 2019. New jobless claims were ${num(last('claims'))} in the week ending ${date(when('claims'), { month: 'long', day: 'numeric' })}.`]);
-  if (longer) L.push(["If you don't have a job, expect a longer search.", `The typical time spent looking is the longest since ${since('weeks_out', (a, b) => a >= b)}, and ${last('long_term_share').toFixed(0)}% of unemployed people have been looking for more than six months. Plan your savings around that.`]);
-  L.push([`${low[0].name} has the biggest hole to climb out of.`, `Of the ${fields.length} corporate fields here, the five furthest below February 2020 are ${names(low.map(f => f.name))}. The five furthest above are ${names(top.map(f => f.name))}.`]);
-  if (soft.yoy > p.us.yoy + 3) L.push(['Tech hiring is coming back, from a low base.', `Software postings are up ${soft.yoy.toFixed(0)}% in a year, against ${p.us.yoy.toFixed(0)}% for all US jobs. They're still ${Math.abs(soft.now - 100).toFixed(0)}% ${soft.now < 100 ? 'below' : 'above'} where they were in February 2020.`]);
-  L.push(['AI is showing up in both layoffs and job ads.', `Employers named AI for ${num(C.ai_ytd)} announced cuts in ${Y}, ${(C.ai_ytd / C.ytd * 100).toFixed(0)}% of the total. Meanwhile ${p.ai_share.now.toFixed(1)}% of job ads mention AI, ${p.ai_share.now > p.ai_share.year_ago ? 'up' : 'down'} from ${p.ai_share.year_ago.toFixed(1)}% a year earlier.`]);
-  L.push(['Big hiring announcements are mostly holiday jobs.', `Employers announced plans to hire ${num(C.hiring_ytd)} people in ${Y}, but ${(C.hiring_seasonal / C.hiring_ytd * 100).toFixed(0)}% of those are seasonal.`]);
-  const T = d.timing, R = d.reports, A = R.applications, MON = [...Array(12)].map((_, i) => new Date(2026, i).toLocaleDateString('en-US', { month: 'long' }));
-  const slow = T.hires[10].avg < 0 && T.hires[11].avg < 0, ref = A.per_hire.Referral, brd = A.per_hire['Job board'], ab = v => `${Math.abs(v).toFixed(0)}%`, way = v => `${ab(v)} ${v < 0 ? 'below' : 'above'} average`;
-  if (slow) L.push(['Use November and December to get ready.', `Corporate hiring usually runs ${way(T.hires[11].avg)} in December, the slowest point of the year. Openings pick up again in January, so have your resume and references ready before then.`]);
-  L.push(['A referral beats a stack of applications.', `Employers get about ${Math.round(brd)} applications for every person they hire from a job board, and ${Math.round(ref)} for every person they hire through a referral.`]);
-  $('learn').replaceChildren(...L.map(([a, b]) => el('li', {}, el('h3', { text: a }), el('p', { text: b }))));
-
-  /* ---------- your field ---------- */
-  const fs = $('f'), ss = $('s');
-  fs.append(...[...fields].sort((a, b) => a.name.localeCompare(b.name)).map(f => el('option', { value: f.name, text: f.name })));
-  ss.append(el('option', { value: '', text: 'All of the US' }), ...p.states.map(s => [s.name, STATES[s.name]]).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => el('option', { value: k, text: n })));
-  fs.value = field('Data & Analytics') ? 'Data & Analytics' : fields[0].name;
-
-  function lineChart() {
-    const f = field(fs.value), s = $('line'), W = s.clientWidth, H = 320, l = 38, r = 46, t = 14, b = 28;
-    s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
-    const all = [...f.series, ...p.us.series], hi = Math.ceil(Math.max(...all) / 50) * 50, lo = Math.floor(Math.min(...all) / 50) * 50, n = p.dates.length;
-    const X = i => l + i / (n - 1) * (W - l - r), Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
-    for (let v = lo; v <= hi; v += 50) { s.append(sv('path', { d: `M${l} ${Y(v)}H${W - r}`, stroke: v === 100 ? '#6f7d91' : '#1f2a3d', 'stroke-dasharray': v === 100 ? '6 4' : 'none' }), sv('text', { x: l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v)); }
-    p.dates.forEach((q, i) => { if (i && q.slice(0, 4) !== p.dates[i - 1].slice(0, 4) && (W > 520 || q.slice(0, 4) % 2 === 0)) s.append(sv('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, q.slice(0, 4))); });
-    const path = a => 'M' + a.map((v, i) => `${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('L');
-    s.append(sv('path', { d: path(p.us.series), fill: 'none', stroke: '#aeb8c5', 'stroke-width': 2, 'stroke-linejoin': 'round' }), sv('path', { d: path(f.series), fill: 'none', stroke: '#4c8dff', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
-    const close = Math.abs(Y(f.now) - Y(p.us.now)) < 17, off = close ? (f.now >= p.us.now ? -8 : 8) : 0;
-    s.append(sv('circle', { cx: X(n - 1), cy: Y(f.series.at(-1)), r: 5, fill: '#4c8dff', stroke: '#071022', 'stroke-width': 2 }), sv('text', { x: X(n - 1) + 9, y: Y(f.series.at(-1)) + 5 + off, class: 's' }, Math.round(f.now)), sv('text', { x: X(n - 1) + 9, y: Y(p.us.series.at(-1)) + 5 - off }, Math.round(p.us.now)));
-    const cross = sv('path', { stroke: '#fff', opacity: 0 }), hit = sv('rect', { x: l, y: 0, width: W - l - r, height: H, fill: 'transparent' }); s.append(cross, hit);
-    hint(hit, e => { const q = s.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX ?? q.right) - q.left - l) / (W - l - r) * (n - 1)))); cross.setAttribute('d', `M${X(i)} ${t}V${H - b}`); cross.setAttribute('opacity', .5); return [date(p.dates[i]), `${f.name}: ${Math.round(f.series[i])}. All US jobs: ${Math.round(p.us.series[i])}.`]; });
-    hit.addEventListener('pointerleave', () => cross.setAttribute('opacity', 0));
+/* ---------- the opening ---------- */
+let squares = null;
+function unit(slug) {
+  const cells = Array.from({ length: 100 }, (_, i) => h('i', { style: `transition-delay:${(i % 20) * 9 + Math.floor(i / 20) * 24}ms` }));
+  const say = h('p', { class: 'say', 'aria-live': 'polite' }), mkt = h('p', { class: 'mkt' }), extraKey = h('span', {}), goneKey = h('span', {}, h('i', { class: 'off' }), 'Ads that have gone');
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Compare today with' },
+    KEYS.map(k => h('button', { type: 'button', 'data-k': k, text: LENSES[k].bench, onclick: () => setLens(k) })));
+  function draw() {
+    const count = x => { const m = C.metrics(x, 'new'); return Math.round(ui.lens === 'level' ? m.level : 100 + m[ui.lens]); };
+    const v = count(slug), a = count('all'), over = Math.max(0, v - 100);
+    say.replaceChildren(`For every 100 new ${noun(slug)}job ads ${LENSES[ui.lens].then}, there are `, h('em', { text: v }), ' today.');
+    /* above 100, the extra ads are shown as differently coloured squares at the end */
+    cells.forEach((q, i) => { q.className = over && i >= 100 - Math.min(over, 100) ? 'extra' : i < Math.min(v, 100) ? 'on' : ''; });
+    goneKey.hidden = v >= 100; extraKey.hidden = !over; extraKey.replaceChildren(h('i', { class: 'extra' }), `${over} more than then`);
+    mkt.textContent = slug === 'all' ? 'Seasonally adjusted, so this is not just the time of year.' : `Across all US jobs the same count is ${a}. ${v > a + 2 ? 'Your field is holding up better.' : v < a - 2 ? 'Your field is doing worse.' : 'About the same as everyone.'}`;
+    [...seg.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === ui.lens)));
   }
-
-  function reading() {
-    const f = field(fs.value), high = f.now >= 100, fast = f.yoy >= p.us.yoy, rank = fields.indexOf(f) + 1, st = p.states.find(s => s.name === ss.value);
-    const gap = `${Math.abs(Math.round(f.now - 100))}% ${high ? 'more' : 'fewer'} job postings than in February 2020`, pace = `${f.yoy >= 0 ? 'grew' : 'fell'} ${Math.abs(f.yoy).toFixed(0)}% over the past year, against ${p.us.yoy.toFixed(0)}% for all US jobs`;
-    const [title, advice] = high && fast ? ['In demand, and still speeding up.', 'You likely have some bargaining power. Compare more than one offer and ask about pay early.']
-      : high ? ['Plenty of jobs, but growth has cooled.', "Openings are still above normal, so this is a fair time to move. Waiting for it to get even better isn't a safe bet."]
-      : fast ? ['Below normal, but recovering.', 'The direction is good. There are still fewer openings than in 2020, so referrals and proof of your work matter more than sending more applications.']
-      : ["Still in a hole, and not climbing fast.", 'Expect a slow search. Widen it: look at nearby fields that use the same skills, and at companies outside your usual industry.'];
-    const near = [...new Set(GROUPS.filter(g => g.includes(f.name)).flat())].map(field).filter(x => x && x !== f && x.now > f.now + 5).sort((a, b) => b.now - a.now).slice(0, 4);
-    const dl = el('dl'), add = (a, b) => dl.append(el('div', {}, el('dt', { text: a }), el('dd', { text: b })));
-    add('Rank among corporate fields', `${rank} of ${fields.length}`); add('Past 3 months', sign(f.q, 1)); add('Past year', sign(f.yoy, 1));
-    if (f.wage != null) add('Advertised pay, past year', sign(f.wage, 1));
-    if (st) add(`${STATES[st.name]}, all jobs`, `${Math.round(st.now)} (${sign(st.yoy, 0)} past year)`);
-    const out = [el('h3', { text: title }), el('p', { text: `${f.name} has ${gap}. Postings ${pace}.` }), el('p', { text: advice }), dl];
-    if (near.length) { const box = el('div', { class: 'near' }); near.forEach(x => { const b = el('button', { class: 'chip', type: 'button', text: `${x.name} ${Math.round(x.now)}` }); b.onclick = () => choose(x.name); box.append(b); }); out.push(el('p', { text: 'Nearby fields holding up better:' }), box); }
-    $('read').replaceChildren(...out); $('lt').textContent = `${f.name}: job postings since 2020`; $('k1').textContent = f.name;
-  }
-  function choose(n) { fs.value = n; reading(); lineChart(); quad(); }
-  fs.onchange = () => choose(fs.value); ss.onchange = () => { reading(); tiles(); };
-  $('s1').textContent = `Indeed Hiring Lab, seasonally adjusted, through ${date(p.date)}. State figures cover all jobs, not just your field.`;
-
-  /* ---------- all fields ---------- */
-  function quad() {
-    const s = $('quad'), W = s.clientWidth, H = W < 600 ? 460 : 560, l = 44, r = 16, t = 26, b = 44; s.setAttribute('height', H); s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
-    const xs = fields.map(f => f.now), ys = fields.map(f => f.yoy), x0 = Math.floor(Math.min(...xs) / 20) * 20 - 10, x1 = Math.ceil(Math.max(...xs) / 20) * 20 + 10, y0 = Math.floor(Math.min(...ys) / 10) * 10, y1 = Math.ceil(Math.max(...ys) / 10) * 10;
-    const X = v => l + (v - x0) / (x1 - x0) * (W - l - r), Y = v => t + (y1 - v) / (y1 - y0) * (H - t - b);
-    s.append(sv('rect', { x: X(100), y: t, width: W - r - X(100), height: Y(p.us.yoy) - t, fill: '#4c8dff', opacity: .09 }));
-    for (let v = y0; v <= y1; v += 10) s.append(sv('path', { d: `M${l} ${Y(v)}H${W - r}`, stroke: '#1c2636' }), sv('text', { x: l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, sign(v)));
-    for (let v = Math.ceil(x0 / 20) * 20; v <= x1; v += W < 600 ? 40 : 20) s.append(sv('text', { x: X(v), y: H - 22, 'text-anchor': 'middle' }, sign(v - 100)));
-    s.append(sv('path', { d: `M${X(100)} ${t}V${H - b}`, stroke: '#8b95a4', 'stroke-dasharray': '6 4', 'stroke-width': 1.5 }), sv('path', { d: `M${l} ${Y(p.us.yoy)}H${W - r}`, stroke: '#8b95a4', 'stroke-dasharray': '6 4', 'stroke-width': 1.5 }));
-    s.append(sv('text', { x: W - r, y: H - 3, 'text-anchor': 'end' }, 'Job postings compared with February 2020'), sv('text', { x: l, y: 13 }, 'Growth over the past year'), sv('text', { x: W - r - 4, y: t + 18, 'text-anchor': 'end' }, W < 600 ? 'High and growing' : 'More jobs than 2020, growing faster than average'), sv('text', { x: l + 4, y: Y(p.us.yoy) - 7 }, `All US jobs ${sign(p.us.yoy)}`));
-    const boxes = [[l, Y(p.us.yoy) - 22, 120]], want = [...fields].sort((a, b) => (b.name === fs.value) - (a.name === fs.value) || Math.hypot((b.now - 100) / 50, (b.yoy - p.us.yoy) / 15) - Math.hypot((a.now - 100) / 50, (a.yoy - p.us.yoy) / 15));
-    const dots = fields.map(f => [X(f.now), Y(f.yoy)]), labels = [];
-    want.slice(0, W < 600 ? 7 : 18).forEach((f, k) => {
-      const on = f.name === fs.value, name = f.name.replace('IT Infrastructure, Operations & Support', 'IT support').replace('Scientific Research & Development', 'Scientific research').replace('IT Systems & Solutions', 'IT systems').replace('Personal Care & Home Health', 'Home health'), w = name.length * 7.1, x = X(f.now), y = Y(f.yoy);
-      for (const [bx, by, a] of [[x + 11, y - 9, 'start'], [x - 11 - w, y - 9, 'end'], [x - w / 2, y - 28, 'middle'], [x - w / 2, y + 10, 'middle']]) {
-        if (bx < l || bx + w > W - 2 || by < t) continue;
-        if (boxes.some(q => bx < q[0] + q[2] && bx + w > q[0] && by < q[1] + 18 && by + 18 > q[1]) || dots.some(([dx, dy]) => (dx !== x || dy !== y) && dx > bx - 6 && dx < bx + w + 6 && dy > by - 5 && dy < by + 22)) continue;
-        boxes.push([bx, by, w]); labels.push(sv('text', { x: a === 'start' ? bx : a === 'end' ? bx + w : bx + w / 2, y: by + 14, 'text-anchor': a, class: on ? 's' : '' }, name)); break;
-      }
-    });
-    fields.forEach(f => {
-      const on = f.name === fs.value, g = sv('g', { class: 'dot', tabindex: 0, role: 'button', 'aria-label': `${f.name}: ${sign(f.now - 100)} versus February 2020, ${sign(f.yoy)} over the past year` });
-      g.append(sv('circle', { cx: X(f.now), cy: Y(f.yoy), r: 14, fill: 'transparent' }), sv('circle', { cx: X(f.now), cy: Y(f.yoy), r: on ? 8 : 5.5, fill: on ? '#4c8dff' : '#aeb8c5', stroke: on ? '#fff' : '#0a0f18', 'stroke-width': 2 }));
-      hint(g, () => [f.name, `${sign(f.now - 100)} vs February 2020, ${sign(f.yoy)} past year`]);
-      const go = () => { choose(f.name); $('field').scrollIntoView(); }; g.addEventListener('click', go); g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
-      s.append(g);
-    });
-    labels.forEach(x => { x.style.pointerEvents = 'none'; s.append(x); });
-  }
-  $('ft').tBodies[0].append(...fields.map(f => el('tr', {}, el('td', { text: f.name }), el('td', { text: sign(f.now - 100, 0) }), el('td', { text: sign(f.yoy, 1) }), el('td', { text: sign(f.q, 1) }))));
-
-  const bar = (n, w, v, prev) => { const t = el('div', { class: 't' }, el('i', { style: `width:${w}%` })); if (prev != null) t.append(el('u', { style: `left:min(${prev}%,calc(100% - 3px))` })); return el('li', {}, el('span', { text: n }), t, el('em', { text: v })); };
-
-  /* ---------- true unemployment ---------- */
-  const U = R.true_unemployment, at = k => (F[k].find(x => x[0] === U.month) || F[k].at(-1))[1], one = v => v.toFixed(1) + '%', um = month(U.month);
-  $('uh').textContent = `Official unemployment is ${one(at('unemployment'))}. The "true" rate is ${one(U.all)}.`;
-  $('us').textContent = `The official rate only counts people with no job who looked for one in the past four weeks. Work one hour a week and you count as employed. Two other measures try to show who is really struggling. All figures are for ${um}.`;
-  const rows = (id, l) => { const top = Math.max(...l.map(x => x[1])); $(id).replaceChildren(...l.map(([n, v, f]) => bar(n, v / top * 100, f))); };
-  rows('u1', [['Official rate', at('unemployment'), one(at('unemployment'))], ['Plus part-time and discouraged', at('underemployment'), one(at('underemployment'))], ['True rate', U.all, one(U.all)]]);
-  $('u1s').textContent = `The middle bar adds people stuck in part-time work and people who want a job but stopped looking. The true rate adds anyone earning under $${num(U.pay_floor)} a year. So ${one(U.all)} doesn't mean that many people are jobless. It means that many can't find full-time work that pays a basic wage.`;
-  rows('u2', [["Bachelor's or higher, official", at('degree_unemployment'), one(at('degree_unemployment'))], ["Bachelor's degree, true rate", U.bachelors, one(U.bachelors)], ['Advanced degree, true rate', U.advanced, one(U.advanced)]]);
-  $('u2s').textContent = `By this measure, about 1 in ${Math.round(100 / U.bachelors)} workers with a bachelor's degree is out of work, short on hours or badly paid. A degree still helps, but it isn't full protection.`;
-  $('s4').replaceChildren('Bureau of Labor Statistics for the official rate and the middle measure (U-6). True rate: ', el('a', { href: U.url, text: U.source }), ', a nonprofit research group.');
-
-  /* ---------- time of year ---------- */
-  const order = [...T.hires.keys()].sort((a, b) => T.hires[b].avg - T.hires[a].avg), best = order.slice(0, 3).sort((a, b) => a - b).map(i => MON[i]), worst = order.slice(-3).sort((a, b) => a - b).map(i => MON[i]), D = T.hires[11];
-  const peaks = [...T.openings.keys()].sort((a, b) => T.openings[b].avg - T.openings[a].avg).slice(0, 2).sort((a, b) => a - b).map(i => MON[i]);
-  $('ts').textContent = `${slow ? 'My theory was that November and December are for preparing, and January to March are for applying and interviewing. The first half holds up well. The second half fits too: hires are strongest in the spring, about two months after a winter application. ' : ''}The slowest months for new hires are ${names(worst)}. The busiest are ${names(best)}. Openings peak in ${names(peaks)}, so there's a second window in the fall.`;
-  function seasonBars(id, a, what) {
-    const s = $(id), W = s.clientWidth, H = 280, l = 44, t = 22, b = 28, w = (W - l) / 12, all = [...T.hires, ...T.openings].map(x => x.avg), hi = Math.ceil(Math.max(...all) / 10) * 10, lo = Math.floor(Math.min(...all) / 10) * 10, Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
-    s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
-    for (let v = lo; v <= hi; v += 10) s.append(sv('path', { d: `M${l} ${Y(v)}H${W}`, stroke: v ? '#1c2636' : '#8b95a4' }), sv('text', { x: l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, sign(v)));
-    a.forEach((m, i) => {
-      const x = l + i * w, k = Math.min(17, w * .36), up = m.avg >= 0, e = up ? 1 : -1, r = Math.min(3, Math.abs(Y(m.avg) - Y(0))), g = sv('g', { tabindex: 0 });
-      g.append(sv('rect', { x, y: t, width: w, height: H - t - b, fill: 'transparent' }), sv('path', { d: `M${x + w / 2 - k} ${Y(0)}V${Y(m.avg) + e * r}q0 ${-e * r} ${r} ${-e * r}h${2 * k - 2 * r}q${r} 0 ${r} ${e * r}V${Y(0)}z`, fill: up ? '#4c8dff' : '#7d8898' }));
-      hint(g, () => [`${MON[i]}: ${Math.abs(m.avg) < .5 ? 'about average' : way(m.avg)}`, `${what} were ${up ? 'above' : 'below'} average in ${up ? m.years - m.below : m.below} of ${m.years} years. Range: ${sign(m.low)} to ${sign(m.high)}.`]);
-      s.append(g, sv('text', { x: x + w / 2, y: H - 6, 'text-anchor': 'middle' }, W > 480 ? MON[i].slice(0, 3) : MON[i][0]));
-    });
-  }
-  const h = i => T.hires[i].avg, o = i => T.openings[i].avg, now = new Date().getMonth();
-  $('year').replaceChildren(...[
-    [[10, 11], 'November and December', 'Prepare', `New hires run ${way(h(10))} in November and ${way(h(11))} in December. Learn a skill, finish a project, fix your resume and catch up with people who could refer you.`],
-    [[0, 1, 2], 'January to March', 'Apply early and interview', `Openings ${o(0) > 0 ? `rebound to ${way(o(0))}` : 'start to recover'} in January. So does the crowd: employers saw ${Math.round(A.january)} applications per hire in January 2026, against ${Math.round(A.august)} in August.`],
-    [[3, 4, 5, 6], 'April to July', 'Start work', `Hires run ${way((h(3) + h(4) + h(5) + h(6)) / 4)}. Filling a job takes about ${Math.round(A.days_to_fill)} days, so many of these people applied in winter. Still looking? Openings are ${way(o(3))} in April.`],
-    [[7, 8, 9], 'August to October', 'Take the second window', `Openings climb to ${way(o(9))} in October. Apply in September and October, before hiring slows for the holidays.`],
-  ].map(([m, when, t, p]) => el('li', { class: m.includes(now) ? 'on' : '' }, el('span', { text: when + (m.includes(now) ? ' (now)' : '') }), el('h3', { text: t }), el('p', { text: p }))));
-  $('s5').textContent = `My analysis of Bureau of Labor Statistics data for three corporate sectors, 2009 through ${month(T.through)}, leaving out the pandemic. Each month is compared with the 12 months around it. Applications per hire: Greenhouse. No public source tracks applications for every month.`;
-
-  /* ---------- competition ---------- */
-  const N = A.per_1000, SP = T.seekers_per_opening, DS = T.degree_share, spN = SP.at(-1)[1], spLow = SP.filter(x => x[0] >= '2021').reduce((a, b) => b[1] < a[1] ? b : a), dsN = DS.at(-1)[1], dsHi = DS.reduce((a, b) => b[1] > a[1] ? b : a);
-  $('oh').textContent = `Out of 1,000 applications, ${N.interviewed} get an interview and ${N.hired} get the job`;
-  $('os').textContent = `Getting an interview is only the start. About 1 in ${Math.round(N.interviewed / N.hired)} people who reach a first interview gets hired.`;
-  rows('o1', [['Applied', 1000, '1,000'], ['Got past the resume', N.screened, N.screened], ['First interview', N.interviewed, N.interviewed], ['Hired', N.hired, N.hired]]);
-  $('o1s').textContent = `The biggest cut is the resume: ${((1000 - N.screened) / 10).toFixed(1)}% of applications never get past it. The average wait for a first interview is ${A.wait_days} days.`;
-  rows('o2', Object.entries(A.per_hire).map(([n, v]) => [n, v, Math.round(v)]));
-  $('o2s').textContent = `Referred people are often a closer match to begin with, so not all of that gap is the referral itself. Remote jobs are more crowded too: ${Math.round(A.remote)} applications per hire, against ${Math.round(A.onsite)} for on-site jobs.`;
-  function trend(id, pts, f, name) {
-    const s = $(id), W = s.clientWidth, H = 240, l = 42, r = 50, t = 14, b = 28, v = pts.map(x => x[1]), step = Math.max(...v) > 5 ? 5 : .5, hi = Math.ceil(Math.max(...v) / step) * step, n = pts.length, X = i => l + i / (n - 1) * (W - l - r), Y = q => t + (1 - q / hi) * (H - t - b);
-    s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
-    for (let q = 0; q <= hi + 1e-9; q += step * (hi / step > 5 ? 2 : 1)) s.append(sv('path', { d: `M${l} ${Y(q)}H${W - r}`, stroke: '#1c2636' }), sv('text', { x: l - 8, y: Y(q) + 4, 'text-anchor': 'end' }, step === 5 ? q + '%' : q.toFixed(1)));
-    pts.forEach((q, i) => { if (q[0].slice(5, 7) === '01' && q[0].slice(0, 4) % 5 === 0) s.append(sv('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }, q[0].slice(0, 4))); });
-    const cross = sv('path', { stroke: '#fff', opacity: 0 }), hit = sv('rect', { x: l, y: 0, width: W - l - r, height: H, fill: 'transparent' });
-    s.append(sv('path', { d: 'M' + v.map((q, i) => `${X(i).toFixed(1)} ${Y(q).toFixed(1)}`).join('L'), fill: 'none', stroke: '#4c8dff', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }), sv('circle', { cx: X(n - 1), cy: Y(v.at(-1)), r: 5, fill: '#4c8dff', stroke: '#071022', 'stroke-width': 2 }), sv('text', { x: X(n - 1) + 9, y: Y(v.at(-1)) + 5, class: 's' }, f(v.at(-1))), cross, hit);
-    hint(hit, e => { const q = s.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX ?? q.right) - q.left - l) / (W - l - r) * (n - 1)))); cross.setAttribute('d', `M${X(i)} ${t}V${H - b}`); cross.setAttribute('opacity', .5); return [f(v[i]), `${name}, year ending ${month(pts[i][0])}`]; });
-    hit.addEventListener('pointerleave', () => cross.setAttribute('opacity', 0));
-  }
-  $('o3s').textContent = `${spN.toFixed(2)} over the past year, against ${spLow[1].toFixed(2)} at the low in ${month(spLow[0])}. ${spN < 1 ? "That's still fewer unemployed people than openings, but you also compete with people who already have jobs." : 'That is more people than openings, before you count applicants who already have jobs.'}`;
-  $('o4s').textContent = `${dsN >= dsHi[1] - .5 ? 'At or near the highest since 2000' : `Down from a high of ${one(dsHi[1])} in ${month(dsHi[0])}`}. It was ${one(DS[0][1])} in ${DS[0][0].slice(0, 4)}. Part of the rise is simply that more Americans have degrees now.`;
-  const TL = R.tech_layoffs, bd = F.degree_unemployment.at(-1)[1], bp = ago('degree_unemployment');
-  $('ob').textContent = `Are you up against laid-off Big Tech staff? Probably, for some roles. Tech companies let go of ${num(TL.people)} people in ${TL.year}, and many of them are experienced. But no public data shows who beats whom for a job, so treat it as likely, not proven.${bd < bp ? ` There's some good news: unemployment among people with degrees fell from ${one(bp)} to ${one(bd)} in a year.` : ''}`;
-  $('s6').replaceChildren('Applications: ', el('a', { href: A.url, text: A.source }), `, ${num(A.employers)} US employers, ${A.period}. Job seekers and degrees: my analysis of Bureau of Labor Statistics data, 12-month averages. Degree figures cover people 25 and older as a share of all unemployed people. Tech layoffs: `, el('a', { href: TL.url, text: TL.source }), `, as of ${date(TL.as_of)}.`);
-  $('lg').href = U.url; $('gg').href = A.url; $('fg').href = TL.url;
-  function extra() { seasonBars('mh', T.hires, 'Hires'); seasonBars('mo', T.openings, 'Openings'); trend('o3', SP, v => v.toFixed(2), 'Unemployed people per opening'); trend('o4', DS, one, 'Share with a degree'); }
-
-  /* ---------- layoffs ---------- */
-  const ch = (C.ytd / C.prev_ytd - 1) * 100;
-  $('ch').textContent = `Announced layoffs are ${ch < 0 ? 'down' : 'up'} ${Math.abs(ch).toFixed(0)}% in ${Y}`;
-  const inds = [...C.industries].sort((a, b) => b.ytd - a.ytd).slice(0, 13), mx = inds[0].ytd * 1.02, gov = C.industries.find(x => x.name === 'Government');
-  $('cs').textContent = `US employers announced ${num(C.ytd)} cuts through ${C.through}, against ${num(C.prev_ytd)} at the same point in ${PY}.${gov.prev - gov.ytd > (C.prev_ytd - C.ytd) / 2 ? ` Most of that drop is government: ${num(gov.prev)} cuts in ${PY}, ${num(gov.ytd)} in ${Y}.` : ''} ${inds[0].name} leads all industries, with ${(inds[0].ytd / C.ytd * 100).toFixed(0)}% of all cuts.`;
-  $('ind').replaceChildren(...inds.map(x => { const li = bar(x.name.replace('/', ' / '), x.ytd / mx * 100, K(x.ytd), Math.min(100, x.prev / mx * 100)); li.tabIndex = 0; hint(li, () => [x.name, `${num(x.ytd)} in ${Y}, ${num(x.prev)} at this point in ${PY}${x.prev > mx ? ' (runs off the chart)' : ''}`]); return li; }));
-  const reas = [...C.reasons].sort((a, b) => b.ytd - a.ytd).slice(0, 7);
-  $('rea').replaceChildren(...reas.map(x => { const li = bar(x.name.replace('Market/Economic Conditions', 'Economy').replace('Artificial Intelligence', 'AI').replace('Closing', 'Closing a site').replace('Voluntary Severance/Buyouts', 'Buyouts'), x.ytd / reas[0].ytd * 100, K(x.ytd)); li.tabIndex = 0; hint(li, () => [x.name, `${num(x.ytd)} cuts, ${(x.ytd / C.ytd * 100).toFixed(0)}% of the ${Y} total`]); return li; }));
-  function months() {
-    const s = $('mon'), W = s.clientWidth, H = 220, l = 42, b = 24, t = 10, m = 'JFMAMJJASOND', hi = 300000, w = (W - l) / 12, Y = v => t + (1 - v / hi) * (H - t - b); s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.replaceChildren();
-    for (const v of [0, 100000, 200000, 300000]) s.append(sv('path', { d: `M${l} ${Y(v)}H${W}`, stroke: '#1c2636' }), sv('text', { x: l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, v ? v / 1000 + 'K' : 0));
-    [...m].forEach((c, i) => {
-      const x = l + i * w, k = Math.min(13, w * .36), g = sv('g', { tabindex: 0 }), A = C.monthly_prev[i], Z = C.monthly[i];
-      g.append(sv('rect', { x, y: t, width: w, height: H - t - b, fill: 'transparent' }));
-      [[A, '#7d8898', 0], [Z, '#4c8dff', 1]].forEach(([v, c2, j]) => { if (v) g.append(sv('path', { d: `M${x + w / 2 - k - 1 + j * (k + 2)} ${Y(0)}V${Y(v) + 3}q0-3 3-3h${k - 6}q3 0 3 3V${Y(0)}z`, fill: c2 })); });
-      hint(g, () => [new Date(+Y, i).toLocaleDateString('en-US', { month: 'long' }), `${Y}: ${Z ? num(Z) : 'not out yet'}. ${PY}: ${num(A)}.`]);
-      s.append(g, sv('text', { x: x + w / 2, y: H - 5, 'text-anchor': 'middle' }, c));
-    });
-  }
-  $('s2').textContent = `Challenger, Gray & Christmas, ${C.report} report, published ${date(C.published)}. Counts plans employers announced, not people already let go. Government's ${PY} mark runs off the chart.`; $('cg').href = C.url;
-
-  /* ---------- companies ---------- */
-  const total = B.companies.reduce((a, c) => a + c.open, 0), fresh = B.companies.reduce((a, c) => a + (c.new30 || 0), 0); let all = false;
-  $('hs').textContent = `I count open roles on ${B.companies.length} company job boards, worldwide. Right now that's ${num(total)} roles, and ${(fresh / total * 100).toFixed(0)}% were posted in the last 30 days. A high share of new posts is a better sign than a big number: old ads may not mean active hiring.`;
-  $('fn').append(el('option', { value: '', text: 'All roles' }), ...B.functions.map(f => el('option', { value: f, text: f })));
-  function companies() {
-    const fn = $('fn').value, q = $('q').value.trim().toLowerCase();
-    const list = B.companies.map(c => ({ ...c, n: fn ? c.mix[fn] || 0 : c.open, k: fn ? c.fresh[fn] || 0 : c.new30 })).filter(c => c.n && c.name.toLowerCase().includes(q)).sort((a, b) => b.n - a.n);
-    $('ct').tBodies[0].replaceChildren(...list.slice(0, all || q ? 999 : 15).map(c => { const s = Math.round(c.k / c.n * 100); return el('tr', {}, el('td', {}, el('a', { href: c.url, target: '_blank', rel: 'noopener', text: c.name })), el('td', { text: num(c.n) }), el('td', {}, `${num(c.k)} (${s}%)`, el('span', { class: 'm' }, el('i', { style: `width:${s}%` })))); }));
-    if (!list.length) $('ct').tBodies[0].append(el('tr', {}, el('td', { colspan: 3, text: 'No matching company on this list.' })));
-    $('more').style.display = !q && list.length > 15 ? '' : 'none'; $('more').textContent = all ? 'Show fewer' : `Show all ${list.length} companies`;
-  }
-  $('fn').onchange = $('q').oninput = companies; $('more').onclick = () => { all = !all; companies(); }; companies();
-  $('s3').textContent = `Counted ${date(d.built.slice(0, 10))} from public Greenhouse, Ashby and Lever job boards.`;
-
-  /* ---------- places ---------- */
-  const sv0 = Math.min(...p.states.map(s => s.now)), sv1 = Math.max(...p.states.map(s => s.now)), stops = [[38, 48, 62], [40, 73, 127], [76, 141, 255], [195, 216, 255]];
-  const shade = v => { const t = (v - sv0) / (sv1 - sv0) * 3, i = Math.min(2, Math.floor(t)), k = t - i; return stops[i].map((c, j) => Math.round(c + (stops[i + 1][j] - c) * k)); };
-  function tiles() {
-    $('tiles').replaceChildren(...p.states.map(s => { const [r, c] = POS[s.name], k = shade(s.now), b = el('button', { type: 'button', 'aria-pressed': ss.value === s.name, 'aria-label': `${STATES[s.name]}: ${Math.round(s.now)}`, style: `grid-area:${r}/${c};background:rgb(${k});color:${k[0] * .3 + k[1] * .59 + k[2] * .11 > 128 ? '#07090d' : '#fff'}` }, s.name.toUpperCase(), el('small', { text: Math.round(s.now) }));
-      hint(b, () => [STATES[s.name], `${Math.round(s.now)}, ${sign(s.yoy, 1)} over the past year`]); b.onclick = () => { ss.value = s.name; reading(); tiles(); }; return b; }));
-  }
-  $('lo').textContent = Math.round(sv0); $('hi').textContent = Math.round(sv1);
-  const nm = l => names(l.map(s => STATES[s.name]));
-  $('ws').textContent = `${nm(p.states.slice(0, 3))} are furthest above their pre-pandemic level. The furthest below are ${nm(p.states.slice(-3).reverse())}. This compares each place with its own past, so a high number doesn't mean the most jobs.`;
-  const mets = METROS.map(m => p.metros.find(x => x.name.startsWith(m))).filter(Boolean).sort((a, b) => b.now - a.now), mm = Math.max(...mets.map(m => m.now));
-  $('metro').replaceChildren(...mets.map(m => { const li = bar(m.name.split(/[-,]/)[0], m.now / mm * 100, Math.round(m.now), 100 / mm * 100); li.tabIndex = 0; hint(li, () => [m.name, `${Math.round(m.now)}, ${sign(m.yoy, 1)} over the past year. The marker is February 2020.`]); return li; }));
-
-  $('checks').replaceChildren(...d.checks.map(c => el('li', { class: c.ok ? 'ok' : '', text: c.name })));
-  document.querySelectorAll('[data-y]').forEach(e => { e.textContent = e.dataset.y === '0' ? Y : PY; });
-  $('built').textContent = `Last updated ${date(d.built.slice(0, 10))}`;
-  choose(fs.value); tiles(); months(); extra();
-  let w = innerWidth; const resized = () => { if (innerWidth !== w) { w = innerWidth; lineChart(); quad(); months(); extra(); } }; addEventListener('resize', resized);
-  document.fonts?.ready.then(() => { lineChart(); quad(); months(); extra(); });
+  const el = h('div', { class: 'unit' }, say,
+    h('div', { class: 'grid100', 'aria-hidden': 'true' }, cells),
+    h('div', { class: 'key' }, h('span', {}, h('i'), 'Ads there today'), goneKey, extraKey),
+    h('div', { class: 'against' }, h('span', { text: 'Compare today with' }), seg, mkt));
+  draw();
+  return { el, draw };
 }
-const nav = document.querySelector('.nav'), on = () => nav.classList.toggle('on', scrollY > 20); on(); addEventListener('scroll', on, { passive: true });
+function sinceStrip() {
+  const f = mine();
+  if (!f || !prior || prior.field !== f) return null;
+  const el = h('section', { class: 'since', 'aria-label': 'Since your last visit' });
+  withRoles([f], el, () => {
+    const x = C.since(f, prior, state()), b = x.before, n = x.now;
+    el.replaceChildren(...[
+      h('h2', { text: `Welcome back. Since ${date(x.last)}:` }),
+      x.ready ? h('span', {}, h('b', { text: plural(x.roles, 'new listing') }), x.roles ? ` from ${plural(x.employers, 'tracked employer')}` : ' from tracked employers', x.capped ? ' in the last 60 days' : '')
+        : h('span', { text: C.rolesState(f) === 'failed' ? 'New listings didn\u2019t load' : 'Checking for new listings\u2026' }),
+      b ? h('span', {}, '3-month change ', h('b', { text: `${pct(b.q)} \u2192 ${pct(n.q)}` })) : h('span', { text: 'No new market data since then' }),
+      b ? h('span', {}, 'Rank for the year ', h('b', { text: b.rankYoy === n.rankYoy ? `still ${ordinal(n.rankYoy)}` : `${ordinal(b.rankYoy)} \u2192 ${ordinal(n.rankYoy)}` })) : null].filter(Boolean));
+  });
+  return el;
 }
+function answer(label, big, note, where) {
+  return h('li', {}, h('button', { type: 'button', onclick: () => jump(where) }, h('span', { class: 'k', text: label }), h('span', {}, h('b', { text: big }), h('small', { text: note })), h('i', { 'aria-hidden': 'true', text: '\u203A' })));
+}
+function answersList() {
+  const f = mine(), el = h('ul', { class: 'answers', id: 'answers' });
+  withRoles([f], el, () => {
+    const m = C.metrics(f), all = C.metrics('all'), first = C.actions(f, { state: state(), stage: st.get().stage || 'looking' })[0];
+    el.replaceChildren(
+      answer('Where you stand', `${ordinal(C.rank(f, 'new', 'yoy'))} of 20 office fields`, 'for new job ads over the past year', 'stand'),
+      answer('Where it\u2019s heading', momentum(m.q), `${pct(m.q)} in 3 months; all jobs ${pct(all.q)}`, 'heading'),
+      answer('What to do first', first.title, 'See the short list', 'next'));
+  });
+  return el;
+}
+function drawOpening() {
+  const f = mine(), through = date(MK.meta.through, { month: 'short', day: 'numeric' });
+  squares = unit(f || 'all');
+  let text;
+  if (!f) {
+    text = h('div', {},
+      h('p', { class: 'kicker', text: `US office job market, 8 weeks to ${through}` }),
+      h('h1', { text: 'Is your job market getting better or worse?' }),
+      h('p', { class: 'sub', text: 'Find your kind of work and get a straight answer: where you stand, where it is heading, and what to do this week. No sign-up.' }),
+      h('button', { type: 'button', class: 'ask', onclick: pick }, h('span', { text: 'Your job title\u2026' }), h('b', { text: 'See where I stand' })));
+  } else {
+    const v = C.verdict(f);
+    text = h('div', {},
+      h('p', { class: 'kicker', text: `${FIELD[f].name}, US, 8 weeks to ${through}` }),
+      h('h1', { text: v.headline + '.' }),
+      h('p', { class: 'sub', text: v.versus }),
+      h('p', { class: 'you' }, h('b', { text: v.you.title + ' ' }), v.you.body, v.caveat ? h('small', { text: v.caveat }) : null),
+      answersList());
+  }
+  openBox.replaceChildren(...[sinceStrip(), h('div', { class: f ? 'open-in' : 'open-in first' }, text, squares.el)].filter(Boolean));
+}
+
+/* ---------- one field, four answers ---------- */
+let fourBox = null;
+function drawFour() {
+  if (!fourBox || !mine()) return;
+  const me = mine(), other = ui.sel !== me && ui.sel !== 'all' ? ui.sel : '';
+  const ranks = KEYS.map(k => rankOf(me, k)), lo = Math.min(...ranks), hi = Math.max(...ranks);
+  const [title, sub, heads, holder, legend] = fourBox.parts;
+  title.textContent = hi - lo >= 5 ? 'Your rank depends on the question' : 'Your rank is steady across time spans';
+  sub.textContent = hi - lo >= 5 ? `Anywhere from ${ordinal(lo)} to ${ordinal(hi)} of 20, depending on how far back you look.` : `Between ${ordinal(lo)} and ${ordinal(hi)} of 20, however far back you look.`;
+  if (ui.kind === 'total') sub.textContent += ' Counting all ads, not just new ones.';
+  keepFocus(heads, () => heads.replaceChildren(...KEYS.map((k, i) => h('button', { type: 'button', 'data-f': `rank-${k}`, 'aria-pressed': String(ui.lens === k), 'aria-label': `${ordinal(ranks[i])} of 20 ${LENSES[k].over}`, onclick: () => setLens(k) }, h('b', { text: ordinal(ranks[i]) }), LENSES[k].label))));
+  const W = Math.max(280, holder.clientWidth), H = 180, top = 8, bottom = 8;
+  const X = i => W * (i + .5) / 4, Y = r => top + (r - 1) / (SLUGS.length - 1) * (H - top - bottom);
+  const all = Object.fromEntries(SLUGS.map(x => [x, KEYS.map(k => rankOf(x, k))]));
+  const path = x => 'M' + all[x].map((r, i) => `${X(i)} ${Y(r)}`).join('L');
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${FIELD[me].name} ranks ${ranks.map((r, i) => `${ordinal(r)} ${LENSES[KEYS[i]].over}`).join(', ')}, out of 20.` });
+  svg.append(s('text', { x: 0, y: Y(1) + 4 }, '1st'), s('text', { x: 0, y: Y(20) + 4 }, '20th'));
+  SLUGS.filter(x => x !== me && x !== other).forEach(x => svg.append(s('g', {},
+    s('path', { d: path(x), class: 'hit', onclick: () => select(x) }, s('title', {}, FIELD[x].name)), s('path', { d: path(x), class: 'bg', 'pointer-events': 'none' }))));
+  const marks = (slug, cls, color, dx, anchor) => {
+    svg.append(s('path', { d: path(slug), class: cls }));
+    all[slug].forEach((r, i) => svg.append(s('circle', { cx: X(i), cy: Y(r), r: cls === 'me' ? 6 : 4.5, style: `fill:${color};stroke:#fff;stroke-width:2` }),
+      s('text', { x: X(i) + dx, y: Y(r) + (r <= 2 ? 16 : -8), 'text-anchor': anchor, style: `fill:${color};font-weight:800` }, ordinal(r))));
+  };
+  if (other) marks(other, 'sel', 'var(--c-sel)', -9, 'end');
+  marks(me, 'me', 'var(--accent)', 9, 'start');
+  holder.replaceChildren(svg);
+  legend.replaceChildren(...[h('span', {}, h('i', { style: 'background:var(--accent)' }), FIELD[me].short), other ? h('span', {}, h('i', { style: 'background:var(--c-sel)' }), FIELD[other].short) : null, h('span', {}, h('i', { style: 'background:#dfe1ec' }), 'Other fields (tap a line)')].filter(Boolean));
+}
+function fourSection() {
+  const parts = [h('h2', {}), h('p', {}), h('div', { class: 'heads', role: 'group', 'aria-label': 'Rank by time span' }), h('div'), h('div', { class: 'legend' })];
+  const el = h('section', { class: 'four', id: 'rank' }, parts);
+  el.parts = parts; fourBox = el;
+  let w = 0;
+  new ResizeObserver(() => requestAnimationFrame(() => { if (Math.abs(parts[3].clientWidth - w) > 1) { w = parts[3].clientWidth; drawFour(); } })).observe(parts[3]);
+  return el;
+}
+
+/* ---------- the board ---------- */
+let rows = new Map(), list = null, boardNote = null, lensSeg = null;
+function makeRow(slug) {
+  const parts = { rk: h('span', { class: 'rk' }), nm: h('span', { class: 'nm' }), band: h('span', { class: 'band' }), zero: h('span', { class: 'zero' }), fill: h('span', { class: 'fill' }), val: h('span', { class: 'val' }), mv: h('span', { class: 'mv' }) };
+  const btn = h('button', { type: 'button', class: 'row' + (slug === 'all' ? ' allrow' : ''), onclick: () => select(slug) },
+    parts.rk, parts.nm, h('span', { class: 'bar', 'aria-hidden': 'true' }, parts.band, parts.zero, parts.fill), parts.val, parts.mv);
+  return { li: h('li', {}, btn), btn, ...parts };
+}
+function drawBoard(animate) {
+  const key = ui.lens, keys = [...SLUGS, 'all'];
+  const v = Object.fromEntries(keys.map(x => [x, val(x, key)]));
+  const sorted = [...keys].sort((a, b) => v[b] - v[a]);
+  const lo = Math.min(0, ...Object.values(v)) * 1.03 - 1, hi = Math.max(0, ...Object.values(v)) * 1.03 + 1, at = q => (q - lo) / (hi - lo) * 100;
+  /* places moved since the last visit, when there has been new data since */
+  const moved = !!prior && prior.through < MK.meta.through;
+  const before = new Map([...rows].map(([k, r]) => [k, r.li.getBoundingClientRect().top]));
+  let n = 0;
+  sorted.forEach(x => {
+    const r = rows.get(x), q = v[x], d = C.dir(q);
+    r.rk.textContent = x === 'all' ? '' : ++n;
+    r.nm.replaceChildren(...[x === 'all' ? 'All US jobs' : FIELD[x].name, x === mine() ? h('em', { text: 'You' }) : null].filter(Boolean));
+    r.band.style.cssText = `left:${at(-BAND)}%;width:${at(BAND) - at(-BAND)}%`;
+    r.zero.style.left = at(0) + '%';
+    r.fill.className = `fill ${d} ${q >= 0 ? 'pos' : 'neg'}`;
+    r.fill.style.left = at(Math.min(0, q)) + '%';
+    r.fill.style.width = Math.abs(at(q) - at(0)) + '%';
+    r.val.className = 'val ' + d; r.val.textContent = pct(q);
+    const was = moved && x !== 'all' && prior.v[ui.kind][x] ? C.rankThen(prior.v[ui.kind], x, KEYS.indexOf(key)) : 0;
+    const move = was ? was - rankOf(x, key) : 0;
+    r.mv.textContent = move > 0 ? `\u25B2${move}` : move < 0 ? `\u25BC${-move}` : '';
+    r.btn.setAttribute('aria-label', `${x === 'all' ? 'All US jobs' : `${n}. ${FIELD[x].name}`}${x === mine() ? ', your field' : ''}: ${pct(q)} ${LENSES[key].over}${move ? `, ${move > 0 ? 'up' : 'down'} ${Math.abs(move)} places since your last visit` : ''}. Open detail.`);
+  });
+  list.style.setProperty('--mv', moved ? '28px' : '0px');
+  list.append(...sorted.map(x => rows.get(x).li));
+  /* slide each row from where it was to where it is now */
+  if (animate && !calm()) rows.forEach((r, k) => { const d = before.get(k) - r.li.getBoundingClientRect().top; if (d) r.li.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' }); });
+  const kind = ui.kind === 'new' ? 'new job ads' : 'all job ads';
+  boardNote.textContent = key === 'level' ? `Where ${kind} sit against early 2020. Grey: within 4% of zero.` : `Change in ${kind} ${LENSES[key].over}. Grey: within 4%, which is normal wobble.`;
+  [...lensSeg.children].forEach((b, i) => b.setAttribute('aria-pressed', String(KEYS[i] === key)));
+  markRows();
+}
+function markRows() { rows.forEach((r, x) => { r.btn.classList.toggle('mine', x === mine()); r.btn.classList.toggle('picked', x === ui.sel && (x !== 'all' || !!mine())); r.btn.setAttribute('aria-current', x === ui.sel ? 'true' : 'false'); }); }
+function boardSection() {
+  rows = new Map([...SLUGS, 'all'].map(x => [x, makeRow(x)]));
+  list = h('ul', { class: 'rows' });
+  boardNote = h('p', {});
+  lensSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Time span' }, KEYS.map(k => h('button', { type: 'button', text: LENSES[k].label, onclick: () => setLens(k) })));
+  const kind = h('div', { class: 'seg', role: 'group', 'aria-label': 'Which ads' }, [['new', 'New ads'], ['total', 'All ads']].map(([k, label]) => h('button', { type: 'button', text: label, 'aria-pressed': String(ui.kind === k), onclick: e => { ui.kind = k; [...kind.children].forEach(c => c.setAttribute('aria-pressed', String(c === e.target))); drawBoard(true); drawFour(); drawSide(); } })));
+  return h('section', { class: 'board', id: 'compare' },
+    h('div', { class: 'board-head' }, h('div', {}, h('h2', { text: mine() ? 'How your field compares' : 'Or find your field here' }), boardNote, h('p', { class: 'fair', text: 'Higher means more job ads lately. It does not mean a better move for you.' }))),
+    h('div', { class: 'lensbar' }, lensSeg, kind), list,
+    h('p', { class: 'foot', text: `Job ads are not hires. US, seasonally adjusted, 8-week average to ${date(MK.meta.through, { month: 'long', day: 'numeric', year: 'numeric' })}. Source: Indeed Hiring Lab (CC BY 4.0). Your choices stay on this device.` }));
+}
+function deepSection() {
+  return h('section', { class: 'deep' }, h('h2', { text: 'Go deeper' }), h('div', {}, SECTIONS.map(d => h('button', { type: 'button', text: d.short, onclick: () => openSection(d.id) }))));
+}
+
+/* ---------- detail panel ---------- */
+let chart = null;
+function series() {
+  const sel = ui.sel, f = mine(), mineColor = 'var(--accent)';
+  const out = [{ slug: sel, label: FIELD[sel].short, short: '', color: !f || sel === f ? mineColor : 'var(--c-sel)', width: 2.75, primary: true }];
+  if (f && sel !== f) out.push({ slug: f, label: `${FIELD[f].short} (yours)`, short: 'yours', color: mineColor, width: 2 });
+  extras().filter(x => !out.some(o => o.slug === x) && x !== 'all').slice(0, 2).forEach((x, i) => out.push({ slug: x, label: FIELD[x].short, short: '', color: i ? 'var(--c3)' : 'var(--c2)', width: 1.75 }));
+  if (ui.showAll && sel !== 'all') out.push({ slug: 'all', label: 'All jobs', short: 'all', color: 'var(--c-all)', width: 1.5 });
+  return out;
+}
+const SPOKEN = { '3M': '3M, 3 months', '6M': '6M, 6 months', '1Y': '1Y, 1 year', '2Y': '2Y, 2 years', '3Y': '3Y, 3 years', '5Y': '5Y, 5 years', All: 'All, since 2020' };
+const windowOf = () => ui.range === 'Custom' && ui.from != null ? { from: ui.from, to: ui.to } : { weeks: RANGES[ui.range] || 52, from: null, to: null };
+const chartTitle = () => `${ui.kind === 'new' ? 'New' : 'All'} job ads, ${ui.mode === 'level' ? 'where 100 is February 2020' : 'change over time'}`;
+function chartSection() {
+  const el = h('div'), tableBox = h('div'), chips = h('div', { class: 'chips' }), ranges = h('div', { class: 'ranges', role: 'group', 'aria-label': 'Period' }), title = h('h3', { text: chartTitle() });
+  const redraw = () => { title.textContent = chartTitle(); chart.update({ series: series(), kind: ui.kind, mode: ui.mode, ...windowOf() }); legend(); tableBox.replaceChildren(chart.table()); };
+  function legend() {
+    keepFocus(chips, () => chips.replaceChildren(...series().filter(x => x.slug !== 'all').map(x => extras().includes(x.slug) && x.slug !== ui.sel && x.slug !== mine()
+      ? h('button', { type: 'button', class: 'chip', 'data-f': `x-${x.slug}`, 'aria-label': `Remove ${x.label}`, onclick: () => { st.set({ compare: extras().filter(y => y !== x.slug) }); redraw(); } }, h('i', { style: `background:${x.color}` }), x.label, ' \u00D7')
+      : h('span', { class: 'chip' }, h('i', { style: `background:${x.color}` }), x.label)),
+    ...[ui.sel !== 'all' ? h('button', { type: 'button', class: 'chip', 'data-f': 'all-jobs', 'aria-pressed': String(ui.showAll), onclick: () => { ui.showAll = !ui.showAll; redraw(); } }, h('i', { style: 'background:var(--c-all)' }), 'All jobs') : null,
+      extras().length < 2 ? h('button', { type: 'button', class: 'chip add', 'data-f': 'add', text: '+ Compare', onclick: () => C.picker({ askState: false, title: 'Compare with which field?', onPick: slug => { if (slug !== ui.sel && slug !== mine() && !extras().includes(slug)) { st.set({ compare: [...extras(), slug] }); redraw(); } } }) }) : null].filter(Boolean)));
+  }
+  const from = h('input', { type: 'month', min: '2020-03', max: MK.meta.through.slice(0, 7), value: ui.fromMonth || '2023-01', 'aria-label': 'From month' });
+  const to = h('input', { type: 'month', min: '2020-03', max: MK.meta.through.slice(0, 7), value: ui.toMonth || MK.meta.through.slice(0, 7), 'aria-label': 'To month' });
+  const custom = h('div', { class: 'custom', hidden: ui.range !== 'Custom' }, 'From', from, 'to', to);
+  const apply = () => { if (!from.value || !to.value) return; const a = C.indexOfMonth(from.value, false), b = C.indexOfMonth(to.value, true); if (b - a >= 4) { ui.from = a; ui.to = b; ui.fromMonth = from.value; ui.toMonth = to.value; redraw(); } };
+  from.onchange = to.onchange = apply;
+  ranges.append(...['3M', '6M', '1Y', '2Y', '3Y', '5Y', 'All', 'Custom'].map(k => h('button', { type: 'button', text: k, 'data-f': `range-${k}`, 'aria-label': SPOKEN[k], 'aria-pressed': String(ui.range === k), onclick: e => { ui.range = k; ui.mode = 'change'; [...ranges.children].forEach(c => c.setAttribute('aria-pressed', String(c === e.target))); custom.hidden = k !== 'Custom'; k === 'Custom' ? apply() : redraw(); } })));
+  const se = C.season();
+  const sec = h('section', { class: 'sec' }, title, ranges, custom, el, chips,
+    h('details', { class: 'tbl' }, h('summary', { text: 'See the numbers' }), tableBox),
+    h('p', { class: 'small', text: `Line: 8-week average. Dots: single weeks. Seasonal swings are already removed: across all jobs, new ads in ${se.nowName} usually run ${C.againstAverage(se.pct[se.now])}.` }));
+  chart = C.chart(el, { series: series(), kind: ui.kind, mode: ui.mode, height: 230, endLabels: true, ...windowOf() });
+  legend(); tableBox.replaceChildren(chart.table());
+  return sec;
+}
+function headToHead(a, b) {
+  const box = h('div');
+  withRoles([a, b], box, () => {
+    /* null = still loading, NaN = the list didn't load */
+    const listed = x => ({ ready: () => C.openings(x).length, failed: () => NaN, loading: () => null })[C.rolesState(x)]();
+    const cell = (v, other, fmt) => h('td', { class: v > other && other != null ? 'best' : '', text: v == null ? '\u2026' : Number.isNaN(v) ? '\u2013' : fmt(v) });
+    const data = [...KEYS.map(k => [LENSES[k].label, val(a, k), val(b, k), pct]), ['Roles, 30 days*', listed(a), listed(b), C.num]];
+    box.replaceChildren(h('table', { class: 'h2h' },
+      h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, h('i', { style: 'background:var(--c-sel)' }), FIELD[a].short), h('th', {}, h('i', { style: 'background:var(--accent)' }), 'Yours'))),
+      h('tbody', {}, data.map(([label, x, y, fmt]) => h('tr', {}, h('td', { text: label }), cell(x, y, fmt), cell(y, x, fmt))))),
+      h('p', { class: 'small', text: `*From ${MK.openings.answered} mostly tech employers. This compares demand only. We have no data on whether your skills carry across.` }));
+  });
+  return box;
+}
+function rolesSection(slug) {
+  const sc = state(), sec = h('section', { class: 'sec', id: 'roles' });
+  const heading = () => h('h3', { text: 'Posted in the last 30 days', 'data-f': 'roles-title', tabindex: '-1' });
+  const draw = () => keepFocus(sec, fill);
+  function fill() {
+    const status = C.rolesState(slug);
+    if (status !== 'ready') {
+      const retry = () => { C.loadRoles(slug).then(() => { drawOpening(); drawSide(); }); draw(); };
+      return sec.replaceChildren(heading(), status === 'failed'
+        ? h('p', { class: 'empty', role: 'alert' }, 'The list of roles didn\u2019t load. ', h('button', { type: 'button', class: 'more', 'data-f': 'roles-retry', text: 'Try again', onclick: retry }))
+        : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }));
+    }
+    const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']];
+    const found = C.spread(C.openings(slug, { place: ui.place, state: sc }));
+    const item = r => {
+      const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${r.loc}, ${C.ago(r.date)}` })];
+      return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text));
+    };
+    sec.replaceChildren(...[heading(),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, places.map(([p, label]) => h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), text: `${label} ${C.openings(slug, { place: p, state: sc }).length}`, onclick: () => { ui.place = p; ui.more = false; draw(); } }))),
+      found.length ? h('ul', { class: 'roles' }, found.slice(0, ui.more ? 30 : 3).map(item))
+        : h('p', { class: 'empty', text: ui.place === 'state' ? `None of the tracked employers named ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.' }),
+      found.length > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: ui.more ? 'Show fewer' : found.length > 30 ? 'See 30 of them' : `See all ${found.length}`, onclick: () => { ui.more = !ui.more; draw(); } }) : null,
+      h('p', { class: 'small', text: `${MK.openings.answered} mostly tech employers, read ${date(MK.openings.fetched.slice(0, 10))}. Sorted into fields by job title.` }),
+      h('button', { type: 'button', class: 'more', 'data-f': 'roles-employers', text: 'See all employers', onclick: () => openSection('employers') })].filter(Boolean));
+  }
+  withRoles([slug], sec, draw);
+  return sec;
+}
+function todoSection(slug) {
+  const holder = h('ul', { class: 'todo' });
+  function draw() {
+    const stage = st.get().stage || 'looking', done = st.get().done || {};
+    holder.replaceChildren(...C.actions(slug, { state: state(), stage }).slice(0, 4).map(a => {
+      const key = slug + ':' + a.id, li = h('li', { class: done[key] ? 'is-done' : '' });
+      const box = h('input', { type: 'checkbox', id: 'do-' + a.id, checked: done[key] ? true : null, onchange: () => { st.set({ done: { ...(st.get().done || {}), [key]: box.checked } }); li.classList.toggle('is-done', box.checked); } });
+      const copy = a.copy ? h('button', { type: 'button', class: 'link', text: a.cta, onclick: () => C.copyText(a.copy, copy) }) : null;
+      li.append(box, h('div', {}, h('label', { for: 'do-' + a.id }, h('b', { text: a.title })), h('p', { text: a.why }), h('small', { text: a.note }), copy || ''));
+      return li;
+    }));
+  }
+  /* the "what to do first" answer at the top follows the situation chosen here */
+  const sel = h('select', { class: 'stage', 'data-f': 'stage', 'aria-label': 'Your situation', onchange: () => { st.set({ stage: sel.value }); draw(); const old = byId('answers'); old && slug === mine() && old.replaceWith(answersList()); } }, C.STAGES.map(([k, label]) => h('option', { value: k, text: label })));
+  sel.value = st.get().stage || 'looking';
+  withRoles([slug], holder, draw);
+  return h('section', { class: 'sec', id: 'todo' }, h('h3', { text: 'What to do next' }), sel, holder);
+}
+/* advertised pay is published for only a few fields */
+function payLine(slug) {
+  const wage = FIELD[slug].wage;
+  if (wage == null) return null;
+  const [mon, yy] = MK.wage_month.split('-');
+  const when = new Date(`${mon} 1, 20${yy}`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  return h('p', { class: 'pay' }, 'Pay advertised in job ads: ', h('b', { text: pct(wage, 1) }), ` over a year, to ${when}.`);
+}
+function drawSide() {
+  const sel = ui.sel, f = mine(), v = C.verdict(sel, ui.kind), m = v.m, isAll = sel === 'all', own = !!f && sel === f;
+  const stat = (x, label) => h('div', {}, h('b', { class: C.dir(x), text: pct(x) }), h('span', { text: label }));
+  const stats = h('div', { class: 'stats' }, stat(m.q, '3 months'), stat(m.yoy, '1 year'), stat(m.y3, '3 years'));
+  const d = C.dir(m.q);
+  /* your own field: the opening already says where you stand, so the panel starts with where it is heading */
+  const head = own
+    ? [h('p', { class: 'q', text: 'Where it\u2019s heading' }),
+      h('h2', { class: 'long', text: d === 'up' ? 'It has been picking up over the last three months.' : d === 'down' ? 'It has been sliding over the last three months.' : 'Not much has moved in the last three months.' }),
+      h('p', { class: 'versus', text: `${ui.kind === 'new' ? 'New' : 'All'} ${noun(sel)}job ads are ${pct(m.q)} over three months; all jobs are ${pct(v.all.q)}. ${momentum(m.q)}.` }), stats]
+    : [h('h2', { text: v.headline }), v.versus ? h('p', { class: 'versus', text: v.versus }) : null, f && !isAll ? headToHead(sel, f) : stats];
+  side.setAttribute('aria-label', `${FIELD[sel].name}: detail`);
+  keepFocus(side, () => side.replaceChildren(...[
+    h('section', { class: 'sec' },
+      h('div', { class: 'd-head' }, h('b', { text: FIELD[sel].name }), h('div', {},
+        isAll ? null : own ? h('span', { class: 'tag', text: 'Your field' }) : h('button', { type: 'button', class: 'make', text: f ? 'Switch to this' : 'This is my field', onclick: () => choose(sel) }),
+        h('button', { type: 'button', class: 'close', 'aria-label': 'Close', text: '\u00D7', onclick: closeSheet }))),
+      head, isAll ? null : payLine(sel)),
+    chartSection(),
+    !isAll && (own || !f) ? todoSection(sel) : null,
+    isAll ? null : rolesSection(sel),
+    isAll && !f ? h('section', { class: 'sec' }, h('button', { type: 'button', class: 'wide', style: 'margin-top:0', text: 'Find my field', onclick: pick })) : null].filter(Boolean)));
+}
+
+/* ---------- page ---------- */
+function chrome() {
+  const f = mine(), search = byId('search');
+  search.replaceChildren(...[s('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'aria-hidden': 'true', style: 'flex:none' }, s('circle', { cx: 11, cy: 11, r: 7 }), s('path', { d: 'M20 20l-4-4' })),
+    f ? h('b', { text: FIELD[f].name }) : h('span', { text: 'Find your field or job title' }), f ? h('em', { text: state() ? C.stateName(state()) : 'Add your state' }) : null].filter(Boolean));
+  search.setAttribute('aria-label', f ? `${FIELD[f].name}, ${state() ? C.stateName(state()) : 'add your state'}. Change field or state` : 'Find your field or job title');
+  search.onclick = pick;
+  search.hidden = false;
+  byId('topRight').replaceChildren(...(f ? [h('button', { type: 'button', class: 'tbtn', 'aria-label': 'Share', onclick: () => C.shareSheet(f, THEME) }, s('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: 'M12 15V4M8 8l4-4 4 4M5 12v7h14v-7' })), h('span', { text: 'Share' }))] : []));
+}
+function render() {
+  closeSheet(); chrome(); fourBox = null;
+  drawOpening();
+  view.replaceChildren(...[mine() ? fourSection() : null, boardSection(), deepSection()].filter(Boolean));
+  drawBoard(false); drawFour(); drawSide();
+}
+
+/* say so when the figures are older than they should be: the refresh runs twice a week */
+function staleNotice() {
+  const days = iso => Math.round((new Date(C.today() + 'T12:00:00') - new Date(iso.slice(0, 10) + 'T12:00:00')) / 864e5);
+  if (days(MK.meta.built) <= 8 && days(MK.meta.through) <= 45) return;
+  const el = byId('stale');
+  el.textContent = `These figures haven\u2019t updated as expected. They were last refreshed ${fullDate(MK.meta.built)}, and the job-ad data runs to ${fullDate(MK.meta.through)}.`;
+  el.hidden = false;
+}
+function footer() {
+  byId('built').textContent = `Last updated ${fullDate(MK.meta.built)}`;
+  const forget = byId('forget');
+  let asked = false;
+  forget.addEventListener('click', () => {
+    if (!asked) { asked = true; forget.textContent = 'Click again to clear your field, state and ticks'; return; }
+    st.clear(); location.href = location.pathname;
+  });
+}
+
+bootBox.hidden = true;
+for (const id of ['open', 'app', 'foot']) byId(id).hidden = false;
+staleNotice();
+footer();
+render();
+if (linkField) {
+  if (linkField !== mine()) { select(linkField); if (!sheetMode()) byId('app').scrollIntoView(); }
+  linkField = '';
+  clearHash();
+} else follow();
+addEventListener('hashchange', follow);
+}
+})();

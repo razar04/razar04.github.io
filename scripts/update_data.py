@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Builds market/data/market.json for the job market dashboard.
+"""Builds the data for the job market dashboard:
+
+  market/data/market.json    the home page and the current dashboard
+  market/data/app.json       the new dashboard page, with recent roles in market/data/listings/
 
 Sources (all public, no keys needed):
   FRED            US openings, hires, layoffs, quits, unemployment, jobless claims
@@ -9,11 +12,13 @@ Sources (all public, no keys needed):
   market/data/reports.json     true unemployment and applications per hire, typed in from published reports
 
 Run: python3 scripts/update_data.py
-Every check in validate() must pass or nothing is written.
+Every check in validate() and app_data.validate() must pass or nothing is written.
 """
 import collections, csv, datetime as dt, io, json, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import app_data
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "market" / "data" / "market.json"
@@ -147,16 +152,21 @@ def pct(now, then):
 
 
 
-def postings():
+def postings(raw):
+    """Returns the figures for market.json, and fills `raw` with the full daily series behind the new page."""
     total, new = collections.defaultdict(list), collections.defaultdict(list)
     for r in lab("job_postings_tracker", "US/job_postings_by_sector_US.csv"):
         if r["display_name"] not in CORPORATE:
             continue
         target = total if r["variable"] == "total postings" else new
         target[r["display_name"]].append((r["date"], float(r["indeed_job_postings_index"])))
-    us = [(r["date"], float(r["indeed_job_postings_index_SA"]))
-          for r in lab("job_postings_tracker", "US/aggregate_job_postings_US.csv") if r["variable"] == "total postings"]
+    national = list(lab("job_postings_tracker", "US/aggregate_job_postings_US.csv"))
+    us = [(r["date"], float(r["indeed_job_postings_index_SA"])) for r in national if r["variable"] == "total postings"]
     us.sort()
+    for key, column in (("national", "indeed_job_postings_index_SA"), ("national_unadjusted", "indeed_job_postings_index_NSA")):
+        raw[key] = {kind: {r["date"]: float(r[column]) for r in national if r["variable"] == f"{kind} postings"} for kind in ("total", "new")}
+    raw["sector"] = {name: {"total": dict(total[name]), "new": dict(new[name])} for name in total}
+    raw["states"] = {}
     latest = us[-1][0]
     wages = {}
     for r in lab("indeed-wage-tracker", "posted-wage-growth-by-sector.csv"):
@@ -180,11 +190,15 @@ def postings():
         })
     fields.sort(key=lambda f: -f["now"])
 
-    def area(path, key):
+    def area(path, key, full=None):
         g = collections.defaultdict(list)
         since = back(latest, 420)  # only the last year is shown
         for r in lab("job_postings_tracker", path):
-            if r["date"] >= since and r["indeed_job_postings_index"] not in ("", "NA"):
+            if r["indeed_job_postings_index"] in ("", "NA"):
+                continue
+            if full is not None:  # the new page charts the whole history
+                full.setdefault(r[key], {})[r["date"]] = float(r["indeed_job_postings_index"])
+            if r["date"] >= since:
                 g[r[key]].append((r["date"], float(r["indeed_job_postings_index"])))
         out = []
         for k, p in g.items():
@@ -205,7 +219,7 @@ def postings():
         "us": {"now": round(us[-1][1], 1), "yoy": pct(us[-1][1], on_or_before(us, back(latest, 364))),
                "q": pct(us[-1][1], on_or_before(us, back(latest, 91))), "series": [round(v, 1) for _, v in weekly(us)]},
         "fields": fields,
-        "states": area("US/state_job_postings_us.csv", "state"),
+        "states": area("US/state_job_postings_us.csv", "state", raw["states"]),
         "metros": area("US/metro_job_postings_us.csv", "metro"),
         "wage_month": max((w[1] for w in wages.values()), key=lambda m: dt.datetime.strptime(m, "%b-%y")),
         "ai_share": share("ai-tracker", "AI_posting.csv", "AI_share_postings"),
@@ -230,6 +244,7 @@ ASHBY = {
     "snowflake": "Snowflake", "harvey": "Harvey", "elevenlabs": "ElevenLabs", "cohere": "Cohere", "decagon": "Decagon", "sierra": "Sierra",
 }
 LEVER = {"palantir": "Palantir", "veeva": "Veeva"}
+SERVICES = {"Greenhouse": GREENHOUSE, "Ashby": ASHBY, "Lever": LEVER}
 
 FUNCTIONS = [  # first match wins, so the narrower groups come first
     ("Interns & new grads", r"\b(intern|internship|new grad|apprentice|university grad|co-?op)\b"),
@@ -254,14 +269,23 @@ def board(item):
     kind, slug, name = item
     try:
         if kind == "g":
-            jobs = [(j["title"], j.get("first_published")) for j in json.loads(get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"))["jobs"]]
+            jobs = [{"title": j["title"], "date": j.get("first_published"), "url": j.get("absolute_url"),
+                     "locations": [(j.get("location") or {}).get("name")], "remote": False}
+                    for j in json.loads(get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"))["jobs"]]
             link = f"https://job-boards.greenhouse.io/{slug}"
         elif kind == "a":
-            jobs = [(j["title"], j.get("publishedAt")) for j in json.loads(get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}"))["jobs"]]
+            jobs = [{"title": j["title"], "date": j.get("publishedAt"), "url": j.get("jobUrl"),
+                     "locations": [j.get("location")] + [x.get("location") for x in j.get("secondaryLocations") or []],
+                     "remote": bool(j.get("isRemote"))}
+                    for j in json.loads(get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}"))["jobs"]]
             link = f"https://jobs.ashbyhq.com/{slug}"
         else:
-            jobs = [(j["text"], dt.datetime.fromtimestamp(j["createdAt"] / 1000, dt.timezone.utc).isoformat())
-                    for j in json.loads(get(f"https://api.lever.co/v0/postings/{slug}?mode=json"))]
+            jobs = []
+            for j in json.loads(get(f"https://api.lever.co/v0/postings/{slug}?mode=json")):
+                where = j.get("categories") or {}
+                jobs.append({"title": j["text"], "date": dt.datetime.fromtimestamp(j["createdAt"] / 1000, dt.timezone.utc).isoformat(),
+                             "url": j.get("hostedUrl"), "locations": where.get("allLocations") or [where.get("location")],
+                             "remote": j.get("workplaceType") == "remote"})
             link = f"https://jobs.lever.co/{slug}"
     except Exception as e:
         print(f"skipped {name}: {e}", file=sys.stderr)
@@ -269,26 +293,33 @@ def board(item):
     if not jobs:
         return None
     mix, fresh, dated = collections.Counter(), collections.Counter(), 0
-    for title, when in jobs:
-        f = classify(title.strip())
+    for job in jobs:
+        when = job["date"]
+        f = classify(job["title"].strip())
         mix[f] += 1
         if when:
             dated += 1
             if (TODAY - dt.datetime.fromisoformat(when.replace("Z", "+00:00"))).days <= 30:
                 fresh[f] += 1
-    return {"name": name, "url": link, "open": len(jobs), "new30": sum(fresh.values()) if dated else None,
-            "mix": dict(mix), "fresh": dict(fresh)}
+    summary = {"name": name, "url": link, "open": len(jobs), "new30": sum(fresh.values()) if dated else None,
+               "mix": dict(mix), "fresh": dict(fresh)}
+    return summary, {"company": name, "jobs": jobs}
 
 
-def boards():
+def boards(raw):
     items = [("g", *x) for x in GREENHOUSE.items()] + [("a", *x) for x in ASHBY.items()] + [("l", *x) for x in LEVER.items()]
     with ThreadPoolExecutor(8) as pool:
         found = [b for b in pool.map(board, items) if b]
+    raw["boards"] = [roles for _, roles in found]
+    # a company counts for its service only if its roles can be listed: each needs a title, a date and a link
+    listable = {b["company"] for b in raw["boards"] if any(j["title"] and j["date"] and j["url"] for j in b["jobs"])}
+    raw["services"] = {service: (len(listable & set(names.values())), len(names)) for service, names in SERVICES.items()}
+    found = [summary for summary, _ in found]
     return {"checked": len(items), "functions": [n for n, _ in FUNCTIONS], "companies": sorted(found, key=lambda b: -b["open"])}
 
 
 # ---------- Checks ----------
-def validate(d):
+def validate(d, services):
     checks = []
 
     def check(name, ok, detail=""):
@@ -303,6 +334,9 @@ def validate(d):
     check("Postings are less than 45 days old", (TODAY.date() - dt.date.fromisoformat(p["date"])).days < 45, p["date"])
     check("All 50 states and DC present", len(p["states"]) == 51, len(p["states"]))
     check("At least 40 company boards answered", len(b["companies"]) >= 40, len(b["companies"]))
+    # the total alone would not notice a whole service going quiet: Ashby and Lever together are only 14 of 61
+    check("Each job-board service returned roles for at least half its companies", all(2 * n >= total for n, total in services.values()),
+          ", ".join(f"{service} {n} of {total}" for service, (n, total) in services.items()))
     check("Each company's roles add up", all(sum(x["mix"].values()) == x["open"] for x in b["companies"]), "")
     check("Job cuts by industry add up to the total", sum(x["ytd"] for x in c["industries"]) == c["ytd"], sum(x["ytd"] for x in c["industries"]))
     check("Last year's cuts by industry add up", sum(x["prev"] for x in c["industries"]) == c["prev_ytd"], sum(x["prev"] for x in c["industries"]))
@@ -318,22 +352,28 @@ def validate(d):
 
 
 def main():
+    raw = {}  # downloaded detail that only the new page's files need
     data = {
         "built": TODAY.strftime("%Y-%m-%dT%H:%MZ"),
         "fred": {k: fred(s) for k, s in FRED.items()},
-        "postings": postings(),
-        "boards": boards(),
+        "postings": postings(raw),
+        "boards": boards(raw),
         "timing": timing(),
-        "reports": json.loads((ROOT / "market/data/reports.json").read_text()),
-        "challenger": json.loads((ROOT / "market/data/challenger.json").read_text()),
+        "reports": json.loads((ROOT / "market/data/reports.json").read_text(encoding="utf-8")),
+        "challenger": json.loads((ROOT / "market/data/challenger.json").read_text(encoding="utf-8")),
     }
-    data["checks"] = validate(data)
-    for c in data["checks"]:
+    data["checks"] = validate(data, raw["services"])
+    app, roles = app_data.build(data, raw, TODAY.date())
+    checks = data["checks"] + app_data.validate(app, roles, data)
+    for c in checks:
         print("PASS" if c["ok"] else "FAIL", c["name"], c["detail"])
-    if not all(c["ok"] for c in data["checks"]):
+    if not all(c["ok"] for c in checks):
         sys.exit("A check failed, so the dashboard keeps its last good data.")
-    OUT.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
+    app["checks"] = [c["name"] for c in checks]
+    OUT.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    listed = app_data.write(OUT.parent, app, roles)
     print(f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB)")
+    print(f"wrote {OUT.parent / 'app.json'} ({(OUT.parent / 'app.json').stat().st_size / 1024:.0f} KB) and {len(roles)} listings files ({listed / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":
