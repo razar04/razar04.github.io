@@ -28,7 +28,7 @@ const { h, s, pct, date, fullDate, ordinal, plural, has, FIELD, SLUGS } = C;
 const CL = window.claims;
 const st = C.store();
 
-/* one choice of time span drives the squares, the ranks, the board and the chart */
+/* one choice of time span drives the headline count, the ranks, the board and the chart */
 const LENSES = {
   q: { label: '3 months', over: 'over the past 3 months', bench: '3 months ago', then: 'three months ago', range: '3M' },
   yoy: { label: '1 year', over: 'over the past year', bench: 'A year ago', then: 'a year ago', range: '1Y' },
@@ -38,7 +38,9 @@ const LENSES = {
 const KEYS = Object.keys(LENSES);
 const RANGES = { '3M': 13, '6M': 26, '1Y': 52, '2Y': 104, '3Y': 156, '5Y': 260, All: MK.dates.length - C.WIN };
 const state = () => st.get().state || '';
-const mine = () => st.get().field || '';
+/* set when Back returns to the start view of a first visit: the field chosen since stays saved for next time */
+let startView = false;
+const mine = () => startView ? '' : st.get().field || '';
 const extras = () => st.get().compare || [];
 
 /* a shared link (#f=data&s=nj) becomes "your field" only if you don't have one yet */
@@ -60,7 +62,7 @@ const sheetMode = () => matchMedia('(max-width:1060px)').matches;
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const glide = () => calm() ? 'auto' : 'smooth';
 const side = byId('side'), scrim = byId('scrim'), view = byId('view'), openBox = byId('open');
-const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
+const clearHash = () => history.replaceState(history.state, '', location.pathname + location.search);
 /* redraws part of the page and leaves keyboard focus on the same control, or failing that on a neighbour */
 function keepFocus(box, draw) {
   const a = document.activeElement, key = a && box.contains(a) ? a.dataset.f : undefined;
@@ -84,7 +86,13 @@ function withRoles(slugs, el, draw) {
 function choose(slug, stateCode) {
   st.set({ field: slug, ...(stateCode === undefined ? {} : { state: stateCode }), compare: extras().filter(x => x !== slug) });
   st.set({ last: { ...st.get().last, field: slug } });
-  ui.sel = slug; ui.place = 'all'; ui.more = 0; ui.find = '';
+  startView = false;
+  showField();
+  track();
+}
+/* draws the page again, from the top, for the field you are now on */
+function showField() {
+  ui.sel = mine() || 'all'; ui.place = 'all'; ui.more = 0; ui.find = '';
   render(); window.scrollTo({ top: 0, behavior: 'instant' }); side.scrollTop = 0;
   land(openBox.querySelector('h1'));
 }
@@ -94,10 +102,11 @@ function select(slug, open = true) {
   markRows(); drawFour(); drawSide(); side.scrollTop = 0;
   if (open && sheetMode()) openSheet();
   else if (open) C.announce(`${FIELD[slug].name} is shown in the detail panel`);
+  track();
 }
 function setLens(k) {
   ui.lens = k; ui.range = LENSES[k].range; ui.mode = k === 'level' ? 'level' : 'change';
-  squares && squares.draw(); drawBoard(true); drawFour(); drawSide();
+  headline && headline.draw(); drawBoard(true); drawFour(); drawSide();
 }
 let opener = null;
 /* while the panel covers a small screen, nothing behind it can be tabbed to or read out */
@@ -119,6 +128,45 @@ scrim.addEventListener('click', closeSheet);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.ov')) closeSheet(); });
 matchMedia('(max-width:1060px)').addEventListener('change', e => { if (!e.matches) closeSheet(); });
 
+/* ---------- the Back button ---------- */
+/* History records how far you are from the view you arrived on: one step for a different field, one for the panel
+   (the sheet on a small screen, another field's detail on a wide one) and one for each popup over it. Back undoes
+   the top step, so it returns to the start before it leaves the page; closing something by hand drops its step. */
+const arrived = mine();
+const ownView = () => mine() || 'all';
+const panelMoved = () => side.classList.contains('open') || (!sheetMode() && ui.sel !== ownView());
+const depth = () => (mine() === arrived ? 0 : 1) + (panelMoved() ? 1 : 0) + document.querySelectorAll('.ov').length;
+const stepped = () => (history.state && history.state.depth) || 0;
+let rewinding = false, undoing = false;
+function track() {
+  if (rewinding || undoing) return;
+  const want = depth(), have = stepped();
+  for (let d = have + 1; d <= want; d++) history.pushState({ depth: d }, '', location.pathname + location.search);
+  if (want < have) { rewinding = true; history.go(want - have); }
+}
+/* takes things off the top, one at a time, until the screen is no further out than `to` */
+function goBack(to) {
+  undoing = true;
+  for (let i = 0; i < 4 && depth() > to; i++) {
+    const popup = [...document.querySelectorAll('.ov-x')].pop();
+    if (popup) popup.click();
+    else if (side.classList.contains('open')) closeSheet();
+    else if (panelMoved()) select(ownView(), false);
+    else {
+      if (arrived) st.set({ field: arrived, last: { ...st.get().last, field: arrived } });
+      else startView = true;
+      showField();
+    }
+  }
+  undoing = false;
+}
+addEventListener('popstate', () => {
+  if (rewinding) rewinding = false;
+  else if (location.hash) return;   /* a typed or pasted #link, which follow() handles */
+  else if (depth() > stepped()) goBack(stepped());
+  track();   /* also sends Forward straight back: there is nothing to redo */
+});
+
 /* ---------- supporting sections ---------- */
 let closeSection = null;
 function openSection(id) {
@@ -128,20 +176,20 @@ function openSection(id) {
   closeSection = C.overlay('ov-deep', d.title, (box, close) => {
     box.append(h('div', { class: 'pk-head' }, h('h2', { text: d.title }), h('button', { type: 'button', class: 'ov-x', 'aria-label': 'Close', text: '\u00D7', onclick: close })),
       h('div', { class: 'd-body' }, d.render({ state: state() })));
-  }, () => { closeSection = null; const key = location.hash.slice(1); if (has(LINKS, key) && LINKS[key] === id) clearHash(); });
+  }, () => { closeSection = null; });
 }
 /* links from the earlier page, such as /market/#cuts, still land in the right place */
 const LINKS = { wider: 'wider', employers: 'employers', hiring: 'employers', timing: 'timing', applications: 'applications', competition: 'applications', odds: 'applications',
   places: 'places', where: 'places', layoffs: 'layoffs', cuts: 'layoffs', unemployment: 'unemployment', true: 'unemployment', ai: 'ai', method: 'method' };
 function follow() {
   const key = location.hash.slice(1);
+  if (key) clearHash();   /* no history entry keeps a fragment, or Back would act on it again */
   if (has(LINKS, key)) return openSection(LINKS[key]);
   closeSection && closeSection();
   if (key === 'map' || key === 'compare') byId('compare').scrollIntoView();
   else if (key === 'field') window.scrollTo({ top: 0, behavior: 'instant' });
   else if (SLUGS.includes(linked(key).get('f'))) {
     const slug = linked(key).get('f');
-    clearHash();
     if (!mine()) choose(slug);
     else { select(slug); if (!sheetMode()) byId('app').scrollIntoView(); }
   }
@@ -161,26 +209,19 @@ function jump(where) {
 }
 
 /* ---------- the opening ---------- */
-let squares = null;
+let headline = null;
 function unit(slug) {
-  const cells = Array.from({ length: 100 }, (_, i) => h('i', { style: `transition-delay:${(i % 20) * 9 + Math.floor(i / 20) * 24}ms` }));
-  const say = h('p', { class: 'say', 'aria-live': 'polite' }), mkt = h('p', { class: 'mkt' }), extraKey = h('span', {}), goneKey = h('span', {}, h('i', { class: 'off' }), 'Ads that have gone');
+  const say = h('p', { class: 'say', 'aria-live': 'polite' }), mkt = h('p', { class: 'mkt' });
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Compare the latest 8 weeks with' },
     KEYS.map(k => h('button', { type: 'button', 'data-k': k, text: LENSES[k].bench, onclick: () => setLens(k) })));
   function draw() {
     const count = x => { const m = C.metrics(x, 'new'); return Math.round(ui.lens === 'level' ? m.level : 100 + m[ui.lens]); };
-    const v = count(slug), a = count('all'), over = Math.max(0, v - 100);
-    say.replaceChildren(`For every 100 new ${CL.NOUN[slug] ? CL.NOUN[slug] + ' ' : ''}job ads ${LENSES[ui.lens].then}, the latest 8 weeks had `, h('em', { text: v }), '.');
-    /* above 100, the extra ads are shown as differently coloured squares at the end */
-    cells.forEach((q, i) => { q.className = over && i >= 100 - Math.min(over, 100) ? 'extra' : i < Math.min(v, 100) ? 'on' : ''; });
-    goneKey.hidden = v >= 100; extraKey.hidden = !over; extraKey.replaceChildren(h('i', { class: 'extra' }), `${over} more than then`);
-    mkt.textContent = slug === 'all' ? 'Indeed adjusts for the usual seasonal pattern. Holidays can still move a reading.' : `Across all US jobs the same count is ${a}.`;
+    say.replaceChildren(`For every 100 new ${CL.NOUN[slug] ? CL.NOUN[slug] + ' ' : ''}job ads ${LENSES[ui.lens].then}, the latest 8 weeks had `, h('em', { text: count(slug) }), '.');
+    mkt.textContent = slug === 'all' ? 'Indeed adjusts for the usual seasonal pattern. Holidays can still move a reading.' : `Across all US jobs the same count is ${count('all')}.`;
     [...seg.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === ui.lens)));
   }
   const el = h('div', { class: 'unit' }, say,
-    h('div', { class: 'grid100', 'aria-hidden': 'true' }, cells),
-    h('div', { class: 'key' }, h('span', {}, h('i'), 'Ads in the latest 8 weeks'), goneKey, extraKey),
-    h('div', { class: 'against' }, h('span', { text: 'Compare them with' }), seg, mkt));
+    h('div', { class: 'against' }, h('span', { text: 'Compare with' }), seg, mkt));
   draw();
   return { el, draw };
 }
@@ -216,7 +257,7 @@ function answersList() {
 }
 function drawOpening() {
   const f = mine(), through = date(MK.meta.through, { month: 'short', day: 'numeric' });
-  squares = unit(f || 'all');
+  headline = unit(f || 'all');
   let text;
   if (!f) {
     text = h('div', {},
@@ -233,7 +274,7 @@ function drawOpening() {
       h('p', { class: 'you' }, v.longer, h('small', { text: [v.holiday, v.other, 'These are job ads, not your own chances.'].filter(Boolean).join(' ') })),
       answersList());
   }
-  openBox.replaceChildren(...[sinceStrip(), h('div', { class: f ? 'open-in' : 'open-in first' }, text, squares.el)].filter(Boolean));
+  openBox.replaceChildren(...[sinceStrip(), h('div', { class: f ? 'open-in' : 'open-in first' }, text, headline.el)].filter(Boolean));
 }
 
 /* ---------- one field, four answers ---------- */
@@ -574,16 +615,33 @@ function footer() {
   });
 }
 
+/* in-page links are followed by hand: left to the browser, each would add a history entry of its own */
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const key = a.getAttribute('href').slice(1);
+  if (has(LINKS, key)) return openSection(LINKS[key]);
+  const el = byId(key);
+  if (el) { el.scrollIntoView(); land(el); }
+});
+
+history.scrollRestoration = 'manual';
+if (stepped()) history.replaceState(null, '');   /* reloaded part-way in: count from here */
 bootBox.hidden = true;
 for (const id of ['open', 'app', 'foot']) byId(id).hidden = false;
 staleNotice();
 footer();
 render();
 if (linkField) {
+  clearHash();   /* before anything adds a history entry on top of this one */
   if (linkField !== mine()) { select(linkField); if (!sheetMode()) byId('app').scrollIntoView(); }
   linkField = '';
-  clearHash();
 } else follow();
 addEventListener('hashchange', follow);
+/* sheets are added to the page and the small-screen panel changes class, however they are opened or closed */
+new MutationObserver(track).observe(document.body, { childList: true });
+new MutationObserver(track).observe(side, { attributes: true, attributeFilter: ['class'] });
+track();
 }
 })();
