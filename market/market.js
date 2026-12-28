@@ -52,7 +52,7 @@ if (linkField) {
 /* what this person saw on an earlier day, if they have been here before */
 const prior = C.visit(st);
 
-const ui = { sel: mine() || 'all', lens: 'yoy', kind: 'new', range: '1Y', mode: 'change', from: null, to: null, showAll: true, place: 'all', more: false };
+const ui = { sel: mine() || 'all', lens: 'yoy', kind: 'new', range: '1Y', mode: 'change', from: null, to: null, showAll: true, place: 'all', more: 0, find: '' };
 const THEME = { brand: 'Raza Ali \u00B7 US job market', bg: '#ffffff', fg: '#101225', muted: '#666a84', accent: '#4f46e5', head: 'Archivo, system-ui', body: 'Archivo, system-ui', headWeight: 700 };
 const val = (slug, key) => { const m = C.metrics(slug, ui.kind); return key === 'level' ? m.level - 100 : m[key]; };
 const rankOf = (slug, key) => C.rank(slug, ui.kind, key);
@@ -84,13 +84,13 @@ function withRoles(slugs, el, draw) {
 function choose(slug, stateCode) {
   st.set({ field: slug, ...(stateCode === undefined ? {} : { state: stateCode }), compare: extras().filter(x => x !== slug) });
   st.set({ last: { ...st.get().last, field: slug } });
-  ui.sel = slug; ui.place = 'all'; ui.more = false;
+  ui.sel = slug; ui.place = 'all'; ui.more = 0; ui.find = '';
   render(); window.scrollTo({ top: 0, behavior: 'instant' }); side.scrollTop = 0;
   land(openBox.querySelector('h1'));
 }
 const pick = () => C.picker({ state: state(), title: 'What kind of work do you do?', onPick: choose });
 function select(slug, open = true) {
-  ui.sel = slug; ui.place = 'all'; ui.more = false;
+  ui.sel = slug; ui.place = 'all'; ui.more = 0; ui.find = '';
   markRows(); drawFour(); drawSide(); side.scrollTop = 0;
   if (open && sheetMode()) openSheet();
   else if (open) C.announce(`${FIELD[slug].name} is shown in the detail panel`);
@@ -382,7 +382,7 @@ function headToHead(a, b) {
     box.replaceChildren(h('table', { class: 'h2h' },
       h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, h('i', { style: 'background:var(--c-sel)' }), FIELD[a].short), h('th', {}, h('i', { style: 'background:var(--accent)' }), 'Yours'))),
       h('tbody', {}, data.map(([label, x, y, fmt]) => h('tr', {}, h('td', { text: label }), cell(x, y, fmt), cell(y, x, fmt))))),
-      h('p', { class: 'small', text: `*From ${MK.openings.answered} mostly tech employers. This compares demand only. We have no data on whether your skills carry across.` }));
+      h('p', { class: 'small', text: `*From ${C.full() ? `${C.num(C.full().employers)} employers` : `${MK.openings.answered} mostly tech employers`}. This compares demand only. We have no data on whether your skills carry across.` }));
   });
   return box;
 }
@@ -396,32 +396,47 @@ function rolesSection(slug) {
     return h('p', { class: 'wider' }, `Search \u201c${x.what}\u201d jobs:`, h('span', {}, to('Indeed', x.indeed), to('LinkedIn', x.linkedin)));
   };
   const draw = () => keepFocus(sec, fill);
+  /* the list redraws on its own, so typing in the search box never rebuilds the box */
+  const listBox = h('div');
+  let typing = 0;
+  const find = h('input', { type: 'search', class: 'find', 'data-f': 'roles-find', value: ui.find, placeholder: 'Job title, employer or city', 'aria-label': 'Search these roles', autocomplete: 'off',
+    oninput: () => { clearTimeout(typing); typing = setTimeout(() => { ui.find = find.value.trim(); ui.more = 0; keepFocus(listBox, drawList); }, 200); } });
+  const item = r => {
+    const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${r.loc}, ${C.ago(r.date)}` })];
+    const elsewhere = C.placesFirst(r, ui.find);
+    const also = o => h('a', { href: o.url, target: '_blank', rel: 'noopener', text: o.loc, 'aria-label': `${r.title}, ${r.company}, ${o.loc}, ${C.ago(o.date)}` });
+    return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text),
+      elsewhere.length ? h('div', { class: 'also' }, h('span', { text: 'Also in' }), elsewhere.slice(0, 2).map(also),
+        elsewhere.length > 2 ? h('details', { ontoggle: e => { const d = e.currentTarget; if (d.open && d.childElementCount === 1) d.append(...elsewhere.slice(2).map(also)); } },
+          h('summary', { text: `${C.num(elsewhere.length - 2)} more` })) : null) : null);   /* the links are made when opened: some roles have hundreds */
+  };
+  function drawList() {
+    const sc = state(), every = C.openings(slug, { place: ui.place, state: sc }), found = C.spread(C.search(every, ui.find));
+    const shown = ui.more || 3, step = shown < 30 ? 30 : shown + 30;
+    listBox.replaceChildren(...[
+      ui.find ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
+      found.length ? h('ul', { class: 'roles' }, found.slice(0, shown).map(item))
+        : h('p', { class: 'empty', text: ui.find ? 'Nothing matches. Try fewer or shorter words.' : ui.place === 'state' ? `None of the tracked employers named ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.' }),
+      found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: found.length <= step ? `See all ${C.num(found.length)}` : shown < 30 ? 'See 30 of them' : 'See 30 more', onclick: () => { ui.more = step; keepFocus(listBox, drawList); } }) : null,
+      shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; keepFocus(listBox, drawList); } }) : null].filter(Boolean));
+  }
   function fill() {
-    const status = C.rolesState(slug);
+    const sc = state(), status = C.rolesState(slug);
     if (status !== 'ready') {
       const retry = () => { C.loadRoles(slug).then(() => { drawOpening(); drawSide(); }); draw(); };
       return sec.replaceChildren(heading(), status === 'failed'
         ? h('p', { class: 'empty', role: 'alert' }, 'The list of roles didn\u2019t load. ', h('button', { type: 'button', class: 'more', 'data-f': 'roles-retry', text: 'Try again', onclick: retry }))
         : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }), wider('all'));
     }
-    const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']];
-    const found = C.spread(C.openings(slug, { place: ui.place, state: sc }));
-    const item = r => {
-      const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${r.loc}, ${C.ago(r.date)}` })];
-      const elsewhere = r.others.filter(o => o.url);
-      const also = o => h('a', { href: o.url, target: '_blank', rel: 'noopener', text: o.loc, 'aria-label': `${r.title}, ${r.company}, ${o.loc}, ${C.ago(o.date)}` });
-      return h('li', {}, r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener' }, text) : h('div', {}, text),
-        elsewhere.length ? h('div', { class: 'also' }, h('span', { text: 'Also in' }), elsewhere.slice(0, 2).map(also),
-          elsewhere.length > 2 ? h('details', {}, h('summary', { text: `${elsewhere.length - 2} more` }), elsewhere.slice(2).map(also)) : null) : null);
-    };
-    sec.replaceChildren(...[heading(),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, places.map(([p, label]) => h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), text: `${label} ${C.openings(slug, { place: p, state: sc }).length}`, onclick: () => { ui.place = p; ui.more = false; draw(); } }))),
-      found.length ? h('ul', { class: 'roles' }, found.slice(0, ui.more ? 30 : 3).map(item))
-        : h('p', { class: 'empty', text: ui.place === 'state' ? `None of the tracked employers named ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.' }),
-      found.length > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: ui.more ? 'Show fewer' : found.length > 30 ? 'See 30 of them' : `See all ${found.length}`, onclick: () => { ui.more = !ui.more; draw(); } }) : null,
-      wider(ui.place),
-      h('p', { class: 'small', text: `${MK.openings.answered} mostly tech employers, read ${date(MK.openings.fetched.slice(0, 10))}. Sorted into fields by job title.` }),
-      h('button', { type: 'button', class: 'more', 'data-f': 'roles-employers', text: 'See all employers', onclick: () => openSection('employers') })].filter(Boolean));
+    const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']], all = C.full();
+    drawList();
+    sec.replaceChildren(heading(),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, places.map(([p, label]) => h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), text: `${label} ${C.num(C.openings(slug, { place: p, state: sc }).length)}`, onclick: () => { ui.place = p; ui.more = 0; draw(); } }))),
+      find, listBox, wider(ui.place),
+      h('p', { class: 'small', text: all
+        ? `${C.num(all.employers)} employers, built ${date(all.built)}: ${all.own_employers} read from their own job boards, the rest from Stapply\u2019s open dataset of company hiring sites. Sorted into fields by job title. In sales, service, operations and logistics, titles that usually mean store, restaurant or driving work are left out, so a few office jobs with those words are missing too. Links aren\u2019t checked one by one.`
+        : `${MK.openings.answered} mostly tech employers, read ${date(MK.openings.fetched.slice(0, 10))}. Sorted into fields by job title.` }),
+      h('button', { type: 'button', class: 'more', 'data-f': 'roles-employers', text: all ? 'See the employers we read directly' : 'See all employers', onclick: () => openSection('employers') }));
   }
   withRoles([slug], sec, draw);
   return sec;

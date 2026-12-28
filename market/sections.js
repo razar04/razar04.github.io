@@ -206,8 +206,11 @@ const method = { id: 'method', title: 'How we measure, and what we can\u2019t', 
     title('What this cannot tell you'), items('', [
       'Job ads are not hires, and not every ad is a real vacancy.',
       'No figure here is your personal chance of getting a job.',
-      `Open roles come from ${o.answered} mostly tech employers. We sorted ${num(o.us_roles - o.unmatched)} of ${num(o.us_roles)} US roles into the 20 fields by title, so some are missed or misfiled.`,
-      `${plural(o.duplicates_removed, 'repeat listing')} (same employer, title and place) counted once. A reposted job can still look new.`,
+      C.full()
+        ? `Open roles come from ${num(C.full().employers)} employers: ${o.answered} mostly tech employers whose job boards we read, and the rest from Stapply\u2019s open dataset of company hiring sites. We sort by job title, so some are missed or misfiled. In sales, service, operations and logistics, titles that usually mean store, restaurant or driving work are left out, so a few office jobs with those words are missing too. Links aren\u2019t checked one by one.`
+        : `Open roles come from ${o.answered} mostly tech employers. We sorted ${num(o.us_roles - o.unmatched)} of ${num(o.us_roles)} US roles into the 20 fields by title, so some are missed or misfiled.`,
+      C.full() ? 'Ads with the same title at the same employer are shown as one role. A reposted job can still look new.'
+        : `${plural(o.duplicates_removed, 'repeat listing')} (same employer, title and place) counted once. A reposted job can still look new.`,
       'The 20 fields cover office work only. Medical, legal, teaching, trades, retail and similar jobs are left out. National, state and layoff totals still include every kind of job.',
       'National field trends are not your local field trend.',
       'The suggestions are general, not career advice for your situation.',

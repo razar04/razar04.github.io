@@ -4,10 +4,12 @@ const fs = require('node:fs'), path = require('node:path');
 const MARKET = path.join(__dirname, '..', 'market');
 const read = file => JSON.parse(fs.readFileSync(path.join(MARKET, file), 'utf8'));
 
-/* listings: optional stand-in for data/listings/<field>.json. today: fixes the date so results don't drift. */
-function load({ listings, today } = {}) {
+/* listings: optional stand-in for data/listings/<field>.json. full: optional {path: contents} for data/all/.
+   today: fixes the date so results don't drift. */
+function load({ listings, today, full } = {}) {
   global.window = global.window || {};
-  global.fetch = async url => ({ ok: true, json: async () => (listings ? listings(url) : read(url)) });
+  global.fetch = async url => (url.startsWith('data/all/') && !(full && url in full) ? { ok: false, status: 404 }
+    : { ok: true, json: async () => (url.startsWith('data/all/') ? full[url] : listings ? listings(url) : read(url)) });
   require(path.join(MARKET, 'claims.js'));
   require(path.join(MARKET, 'match.js'));
   require(path.join(MARKET, 'core.js'));

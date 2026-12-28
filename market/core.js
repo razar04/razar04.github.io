@@ -96,12 +96,20 @@ function season() {
 const seasonYears = () => { const y = +MK.meta.through.slice(0, 4); return `${y - 5}\u2013${y - 1}`; };
 const againstAverage = v => `${Math.abs(Math.round(v))}% ${v < 0 ? 'below' : 'above'} average`;
 
-/* ---------- open roles from tracked employers, fetched one field at a time ---------- */
-const rows = {}, pending = {}, failed = new Set(), parsed = new Map();
+/* ---------- open roles, fetched one field at a time ----------
+   From the employers we read ourselves. Where scripts/open_jobs.py has built data/all/, every job it holds
+   (ours included) is used instead. */
+const rows = {}, pending = {}, failed = new Set(), parsed = new Map(), cached = new Map();
+let full = null, asked = null;
+const whichData = () => asked || (asked = fetch('data/all/index.json')
+  .then(r => (r.ok ? r.json() : null))
+  .then(d => { full = d && d.fields && d.jobs ? d : null; })
+  .catch(() => {}));
 function loadRoles(slug) {
   if (rows[slug]) return Promise.resolve(true);
   failed.delete(slug);
-  if (!pending[slug]) pending[slug] = fetch(`data/listings/${slug}.json`)
+  if (!pending[slug]) pending[slug] = whichData()
+    .then(() => fetch(full && has(full.fields, slug) ? `data/all/${slug}.json` : `data/listings/${slug}.json`))
     .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(d => { rows[slug] = d.rows; return true; })
     .catch(() => { failed.add(slug); return false; })
@@ -150,7 +158,12 @@ const money = (row, key) => `$${Math.round(row[key] / 1000)}k${(row.capped || []
 /* small state counts keep BLS's own rounding (to the nearest 10) */
 const headcount = v => v >= 1e6 ? `${(v / 1e6).toFixed(1)} million` : num(v >= 1e4 ? Math.round(v / 1000) * 1000 : v);
 /* a listing's age is counted from the visitor's day, so an old page never calls old roles new */
-const age = iso => Math.max(0, Math.round((new Date(today() + 'T12:00:00') - new Date(iso + 'T12:00:00')) / DAY));
+const ages = new Map();     /* a field can hold tens of thousands of ads but only some sixty different dates */
+const age = iso => {
+  const now = today(), key = now + iso;
+  if (!ages.has(key)) ages.set(key, Math.max(0, Math.round((new Date(now + 'T12:00:00') - new Date(iso + 'T12:00:00')) / DAY)));
+  return ages.get(key);
+};
 const ago = iso => { const d = age(iso); return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
 const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote, date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
 const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };
@@ -158,7 +171,7 @@ const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l ===
    employer shown as one role. So a place, date, level or remote filter can't lead to an ad that fails it. */
 function ads(slug) {
   if (!rows[slug]) return [];
-  if (!parsed.has(slug)) parsed.set(slug, rows[slug].map(toRole).sort((a, b) => b.date.localeCompare(a.date)));
+  if (!parsed.has(slug)) parsed.set(slug, rows[slug].map(toRole).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)));
   return parsed.get(slug);
 }
 /* the newest ad stands for the role; each other place keeps a link of its own */
@@ -172,9 +185,29 @@ function group(list) {
   }
   return [...by.values()];
 }
+/* one screen asks for the same list several times over, so each answer is kept */
 function openings(slug, { days = 30, place = 'all', state = '', level = 'any', after = '' } = {}) {
-  return group(ads(slug).filter(r => age(r.date) <= days && r.date > after && LEVELS[level](r.lv)
-    && (place === 'all' || (place === 'state' ? r.states.includes(state) : r.remote === 1))));
+  if (!rows[slug]) return [];
+  const key = [slug, days, place, state, level, after, today()].join('|');
+  if (!cached.has(key)) cached.set(key, group(ads(slug).filter(r => age(r.date) <= days && r.date > after && LEVELS[level](r.lv)
+    && (place === 'all' || (place === 'state' ? r.states.includes(state) : r.remote === 1)))));
+  return cached.get(key);
+}
+/* the other places of a role, with any the search names first, so its link isn't buried */
+function placesFirst(role, text) {
+  const own = `${role.title} ${role.company}`.toLowerCase();
+  const words = text.toLowerCase().split(/\s+/).filter(w => w && !own.includes(w));
+  const named = o => words.length > 0 && words.every(w => o.loc.toLowerCase().includes(w));
+  return role.others.filter(o => o.url).sort((a, b) => named(b) - named(a));
+}
+/* every word must appear in the title, the employer or one of the places */
+function search(list, text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter(r => {
+    const where = `${r.title} ${r.company} ${r.loc} ${r.others.map(o => o.loc).join(' ')}`.toLowerCase();
+    return words.every(w => where.includes(w));
+  });
 }
 /* The tracked employers are a small slice, so each field also links to the big job sites' own search.
    Only the job words and the place go in the address. */
@@ -215,14 +248,14 @@ function actions(slug, { state = '', stage = 'looking' } = {}) {
   const list = {
     referral: { id: 'referral', verb: 'Ask', title: 'Ask two people for a referral', why: `One hire took about ${Math.round(A.per_hire.Referral)} referred applications, against ${Math.round(A.per_hire['Job board'])} from job boards.`, note: `Referred people may also be closer matches, so not all of that gap is the referral. Source: ${by}, ${A.period}.`, cta: 'Copy a message', copy: `Hi [name], I'm exploring ${f.name} roles and saw [company] is hiring a [job title]. Would you be open to referring me, or telling me a bit about the team? I can send a short summary of my background so it's easy to forward. Thank you!` },
     titles: { id: 'titles', verb: 'Search', title: 'Search more than one job title', why: titles.length ? `Tracked employers list this work as ${titles.join(', ')}.` : 'The same work is advertised under different titles.', note: slug === 'data' ? `"Analyst" openings also sit outside analytics teams: ${o.analyst_titles.finance || 0} in finance and ${o.analyst_titles.accounting || 0} in accounting at these employers.` : `Based on titles at about ${o.answered} mostly tech employers.` },
-    near: state ? { id: 'near', verb: 'Widen', title: !ready ? `Check roles in ${st}` : c.state ? `Start with ${plural(c.state, 'role')} in ${st}` : `Look beyond ${st}`, why: !ready ? waiting : c.state ? `Tracked employers posted ${plural(c.state, 'role')} naming ${st} in the last 30 days.` : `Tracked employers posted no ${f.name} roles naming ${st} in the last 30 days. They posted ${plural(c.remote, 'remote US role')}.`, note: `About ${o.answered} mostly tech employers, not your whole local market. Search ${st} employers directly too.` } : null,
+    near: state ? { id: 'near', verb: 'Widen', title: !ready ? `Check roles in ${st}` : c.state > 50 ? `Look through the roles in ${st}` : c.state ? `Start with ${plural(c.state, 'role')} in ${st}` : `Look beyond ${st}`, why: !ready ? waiting : c.state ? `Tracked employers posted ${plural(c.state, 'role')} naming ${st} in the last 30 days.` : `Tracked employers posted no ${f.name} roles naming ${st} in the last 30 days. They posted ${plural(c.remote, 'remote US role')}.`, note: `About ${full ? num(full.employers) : `${o.answered} mostly tech`} employers, not your whole local market. Search ${st} employers directly too.` } : null,
     remote: { id: 'remote', verb: 'Balance', title: "Don't rely on remote roles alone", why: `One hire took about ${Math.round(A.remote)} applications for remote jobs, ${Math.round(A.hybrid)} for hybrid and ${Math.round(A.onsite)} for on-site.`, note: `All roles at employers using ${by}, ${A.period}.` },
     season: { id: 'season', verb: 'Prepare',
       title: se.mood === 'slow' ? `Keep applying, and get ready for ${se.bestName}` : se.mood === 'busy' ? `Apply now: ${se.nowName} is usually busy` : 'Keep a steady pace',
       why: se.mood === 'slow' ? `New ads across all jobs usually run ${againstAverage(se.pct[se.now])} in ${se.nowName}, and ${againstAverage(se.pct[se.best])} by ${se.bestName}.`
         : se.mood === 'busy' ? `New ads across all jobs usually run ${againstAverage(se.pct[se.now])} in ${se.nowName}.` : `${se.nowName} is usually a typical month for new ads.`,
       note: `${se.mood === 'slow' ? 'A quiet month is no reason to hold back a good application. ' : ''}Based on ${seasonYears()}; this year may differ.` },
-    fresh: { id: 'fresh', verb: 'Apply', title: !ready ? 'Apply to the newest roles' : fresh ? `Work through the ${plural(fresh, 'newest role')}` : 'Watch for new roles', why: !ready ? waiting : fresh ? 'Posted in the last two weeks by tracked employers. Older ads are sometimes already filled.' : 'Tracked employers have posted none in the last two weeks.', note: 'A sample of the market, not all of it.' },
+    fresh: { id: 'fresh', verb: 'Apply', title: !ready ? 'Apply to the newest roles' : fresh > 50 ? 'Start with the newest roles' : fresh ? `Work through the ${plural(fresh, 'newest role')}` : 'Watch for new roles', why: !ready ? waiting : fresh > 50 ? `Tracked employers posted ${num(fresh)} in the last two weeks. Narrow them by state or job title.` : fresh ? 'Posted in the last two weeks by tracked employers. Older ads are sometimes already filled.' : 'Tracked employers have posted none in the last two weeks.', note: 'A sample of the market, not all of it.' },
     early: { id: 'early', verb: 'Apply', title: !ready ? 'Target early-career roles' : early ? `Target the ${plural(early, 'early-career role')}` : 'Early-career roles are scarce here', why: !ready ? waiting : early ? 'Intern, new-grad and junior titles posted in the last 30 days by tracked employers.' : 'Tracked employers posted no intern or junior titles in the last 30 days. Look at smaller and local employers.', note: 'Level is read from the job title.' },
     ready: { id: 'ready', verb: 'Prepare', title: 'Refresh your resume and references now', why: `US employers announced ${num(L.ytd)} job cuts so far in ${year}, ${Math.abs(cuts)}% ${cuts < 0 ? 'fewer' : 'more'} than a year earlier.${mostlyGov ? ' Most of the drop is government.' : ''}`, note: 'Announced plans across all industries. Your field is not broken out. Source: Challenger, Gray & Christmas.' },
     compare: { id: 'compare', verb: 'Compare', title: 'Check two other fields before you move', why: 'See whether demand is actually better where you are thinking of going.', note: 'Demand is only half of it. We have no data on whether your skills transfer.' },
@@ -571,5 +604,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, searchLinks, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, search, placesFirst, full: () => full, searchLinks, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };
