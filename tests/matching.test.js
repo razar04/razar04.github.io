@@ -51,7 +51,8 @@ test('a familiar word inside a different job is not a clear match', () => {
   for (const title of ['Real Estate Developer', 'Curriculum Developer', 'Document Controller', 'Physical Security Analyst', 'Training Content Developer',
     'CNC Programmer', 'Air Traffic Controller', 'Inventory Controller', 'Video Game Producer',
     'Retail Front End Manager', 'Retail Front End Supervisor', 'Retail Front End Associate', 'Retail Front End Clerk',
-    'Developer, Real Estate', 'Developer, Curriculum', 'Training Developer', 'Front End Clerk']) {
+    'Developer, Real Estate', 'Developer, Curriculum', 'Training Developer', 'Front End Clerk',
+    'Application Engineer, Industrial Pumps', 'Application Engineer, HVAC']) {
     assert.strictEqual(look(title).clear, null, title);
   }
   assert.strictEqual(look('Real Estate Developer').items.length, 0);

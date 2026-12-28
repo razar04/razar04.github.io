@@ -12,7 +12,7 @@ const FIELDS = {
     related: 'analytic, data, insight, reporting, dashboard, sql, tableau, power bi, forecasting model, experimentation, a/b test, metric, statistical',
   },
   software: {
-    named: 'software engineer, software developer, software development, developer, programmer, full stack, web developer, mobile developer, front end developer, front end engineer, frontend developer, frontend engineer, back end developer, back end engineer, backend developer, backend engineer, ios engineer, android engineer, machine learning engineer, ml engineer, ai engineer, application engineer, software architect, engineering manager software, software test engineer, game developer, platform engineer',
+    named: 'software engineer, software developer, software development, developer, programmer, full stack, web developer, mobile developer, front end developer, front end engineer, frontend developer, frontend engineer, back end developer, back end engineer, backend developer, backend engineer, ios engineer, android engineer, machine learning engineer, ml engineer, ai engineer, software architect, engineering manager software, software test engineer, game developer, platform engineer',
     related: 'front end, frontend, back end, backend, software, coding, code, api, python, java, javascript, react, microservice',
   },
   itsys: {
@@ -93,6 +93,7 @@ const FIELDS = {
 const SHARED = [
   ['business analyst', ['itsys', 'data', 'pm']],
   ['system engineer', ['indeng', 'itops', 'itsys'], 'This title is used for both IT and industrial work.'],
+  ['application engineer', ['software', 'indeng', 'sales'], 'This title is used for software, industrial and sales work.'],
   ['curriculum developer, training developer, instructional designer', ['hr', 'media'], 'Curriculum design has no field of its own.'],
   ['retail front end, front end clerk, front end cashier, front end supervisor, front end associate, front end manager', ['sales', 'service', 'mgmt']],
   ['content developer', ['media', 'hr']],
