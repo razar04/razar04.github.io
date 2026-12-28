@@ -61,7 +61,8 @@ COUNTRY_CODE = rx(r"\b(?:(?:toronto|vancouver|montr[e\u00e9]al|ottawa|calgary|wa
 REMOTE = rx(r"remote|distributed|work from home|anywhere")
 # "Remote within Canada or United States": the US is named as somewhere the remote role can sit, with no office wording between
 DC = rx(r"washington,?\s*(?:district of columbia|d\.?\s?c\b\.?)|district of columbia")
-REMOTE_IN_US = rx(r"\bremote\b(?:(?!hybrid|on-?site|office|in-person).)*?(?:\bunited states\b|\busa\b|\bu\.s\.|\bus\b)")
+FRIENDLY = rx(r"remote[\s-]*friendly")   # in practice hybrid or flexible: never enough to call a role remote
+REMOTE_IN_US = rx(r"\bremote\b(?![\s-]*friendly)(?:(?!hybrid|on-?site|office|in-person).)*?(?:\bunited states\b|\busa\b|\bu\.s\.|\bus\b)")
 # words that say how someone works, not where: what is left after removing them is a place
 NOT_A_PLACE = rx(r"\b(remote|distributed|work from home|anywhere|hybrid|friendly|first|fully|travel|required|global(ly)?|worldwide|north america|americas?)\b")
 
@@ -117,16 +118,18 @@ def places(locations, remote_flag):
             # a place that is not recognisably American counts against "remote, no country given"
             placed = bool(re.search(r"[a-z]{2}", NOT_A_PLACE.sub("", low)))
             elsewhere = elsewhere or (placed and not (is_us or found))
-            if REMOTE.search(p):
+            if REMOTE.search(FRIENDLY.sub("", p)):
                 if is_us or found:
                     remote = 1
                 elif not placed and remote != 1:
                     remote = 2
-                    plain = plain or "friendly" not in low
+                    plain = True
     if remote == 2 and us and plain:  # a bare "Remote" listed beside US places; "Remote-Friendly" is not enough
         remote = 1
     if remote_flag and not remote and (us or states):
         remote = 1
+    if not (remote or us or elsewhere) and any(FRIENDLY.search(raw or "") for raw in locations):
+        remote = 2   # still listed when no country is given, but not under the Remote filter
     if not (us or (remote and not elsewhere)):
         return None
     return sorted(states), remote

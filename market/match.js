@@ -12,8 +12,8 @@ const FIELDS = {
     related: 'analytic, data, insight, reporting, dashboard, sql, tableau, power bi, forecasting model, experimentation, a/b test, metric, statistical',
   },
   software: {
-    named: 'software engineer, software developer, software development, developer, programmer, full stack, front end, frontend, back end, backend, web developer, mobile developer, ios engineer, android engineer, machine learning engineer, ml engineer, ai engineer, application engineer, software architect, engineering manager software, software test engineer, game developer, platform engineer',
-    related: 'software, coding, code, api, python, java, javascript, react, microservice',
+    named: 'software engineer, software developer, software development, developer, programmer, full stack, web developer, mobile developer, front end developer, front end engineer, frontend developer, frontend engineer, back end developer, back end engineer, backend developer, backend engineer, ios engineer, android engineer, machine learning engineer, ml engineer, ai engineer, application engineer, software architect, engineering manager software, software test engineer, game developer, platform engineer',
+    related: 'front end, frontend, back end, backend, software, coding, code, api, python, java, javascript, react, microservice',
   },
   itsys: {
     named: 'system analyst, business system analyst, business system, it business analyst, security analyst, security engineer, information security, cybersecurity, cyber security, solution architect, enterprise architect, erp consultant, sap consultant, salesforce administrator, salesforce developer, crm administrator, database administrator, it consultant',
@@ -93,7 +93,8 @@ const FIELDS = {
 const SHARED = [
   ['business analyst', ['itsys', 'data', 'pm']],
   ['system engineer', ['indeng', 'itops', 'itsys'], 'This title is used for both IT and industrial work.'],
-  ['curriculum developer, instructional designer', ['hr', 'media'], 'Curriculum design has no field of its own.'],
+  ['curriculum developer, training developer, instructional designer', ['hr', 'media'], 'Curriculum design has no field of its own.'],
+  ['retail front end, front end clerk, front end cashier, front end supervisor, front end associate, front end manager', ['sales', 'service', 'mgmt']],
   ['content developer', ['media', 'hr']],
   ['document controller', ['admin']],
   ['inventory controller, stock controller, production controller, material controller', ['logistics', 'accounting']],
@@ -129,7 +130,7 @@ const GENERIC = new Set(['manager', 'management', 'director', 'supervisor', 'coo
 const ELSEWHERE = 'real estate developer, property developer, land developer, physical security, air traffic controller, court reporter';
 
 /* words around a job name that don't change what the job is */
-const FILLER = 'lead, head, chief, staff, associate, specialist, officer, intern, trainee, entry, level, corporate, technical, global, regional, national, of, the, and, a, an, to, for, at, in, on, remote, hybrid, team, group, new, grad, graduate, experienced, full, part, time, contract, temporary, inside, outside, field, enterprise, commercial, territory, mid, market, retail, clerk, representative, professional, executive, agent, administrator, assistant, consultant, partner, digital, general, business, client, office, vp, svp, evp, avp, vice, president';
+const FILLER = 'lead, head, chief, staff, associate, specialist, officer, intern, trainee, entry, level, corporate, technical, global, regional, national, of, the, and, a, an, to, for, at, in, on, remote, hybrid, team, group, new, grad, graduate, experienced, full, part, time, contract, temporary, inside, outside, field, enterprise, commercial, territory, mid, market, us, usa, representative, professional, executive, agent, administrator, assistant, consultant, partner, digital, general, business, client, office, vp, svp, evp, avp, vice, president';
 
 const CAUTION = { mgmt: 'Those are shift and general managers, so this may not reflect office operations work.' };
 
@@ -195,6 +196,12 @@ function reason({ said, mentioned }) {
 
 /* returns { fit: 'good' | 'loose' | 'none' | 'empty', results: [{ slug, strong, why, note }] } */
 function match(title, duties) {
+  /* "Developer, Real Estate" means the same as "Real Estate Developer" */
+  const parts = /^\s*([^,]+),\s*([^,]+?)\s*$/.exec(String(title || ''));
+  if (parts && words(parts[1]).length === 1) {
+    const turned = words(`${parts[2]} ${parts[1]}`).join(' ');
+    if (elsewhere.has(turned) || table.has(turned)) title = `${parts[2]} ${parts[1]}`;
+  }
   const typed = tokens(title), about = tokens(duties);
   const t = typed.map(w => w.key), d = about.map(w => w.key);
   if (!t.length && !d.length) return { fit: 'empty', results: [] };
@@ -229,18 +236,25 @@ function match(title, duties) {
   add(found.filter(h => !inTitle.includes(h)), false, typed);
   add(phrases(d, table), false, about);
 
-  /* words in the main part of the title (before any comma, bracket or dash) that nothing accounts for */
-  const head = tokens(String(title || '').split(/[,(|:]| [-\u2013\u2014] /)[0]).length;
-  const unexplained = t.slice(0, head).some((w, i) => !covered.has(i) && !filler.has(w));
-
   const named = inTitle.some(h => table.get(h.phrase).some(e => e.named));
   if (!named && phrases(t, outside).length) return { fit: 'none', results: [] };
 
   /* highest score first; on a tie, the word nearer the end of the title is usually the job itself */
   const ranked = [...scores.values()].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, 3);
+  /* A clear match needs every word to belong: to a phrase for that field, a role word, or filler.
+     A one-word job name ("developer") has to account for the whole title; a fuller one ("software engineer")
+     only for the part before any comma, bracket or dash, since what follows is usually a team. */
+  function unexplained(slug) {
+    const fits = inTitle.filter(h => GENERIC.has(h.phrase) || table.get(h.phrase).some(e => e.slug === slug));
+    const known = new Set(fits.flatMap(h => h.phrase.split(' ').map((_, k) => h.at + k)));
+    const names = fits.filter(h => table.get(h.phrase).some(e => e.slug === slug && e.named));
+    const oneWord = names.length && names.every(h => !h.phrase.includes(' '));
+    const end = oneWord ? t.length : tokens(String(title || '').split(/[,(|:]| [-\u2013\u2014] /)[0]).length;
+    return t.slice(0, cut < 0 ? end : Math.min(end, cut)).some((w, i) => !known.has(i) && !filler.has(w));
+  }
   const results = ranked.map((s, i) => ({
     slug: s.slug, why: reason(s), note: s.note || CAUTION[s.slug] || null,
-    strong: i === 0 && !unexplained && (s.named > 0 || s.described >= 2) && (ranked.length === 1 || s.score > ranked[1].score),
+    strong: i === 0 && !unexplained(s.slug) && (s.named > 0 || s.described >= 2) && (ranked.length === 1 || s.score > ranked[1].score),
   }));
   return { fit: !results.length ? 'none' : results[0].strong ? 'good' : 'loose', results };
 }

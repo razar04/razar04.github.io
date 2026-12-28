@@ -49,7 +49,9 @@ test('duties settle a title that two kinds of work share', () => {
 test('a familiar word inside a different job is not a clear match', () => {
   /* found by the independent review of the first version */
   for (const title of ['Real Estate Developer', 'Curriculum Developer', 'Document Controller', 'Physical Security Analyst', 'Training Content Developer',
-    'CNC Programmer', 'Air Traffic Controller', 'Inventory Controller', 'Video Game Producer']) {
+    'CNC Programmer', 'Air Traffic Controller', 'Inventory Controller', 'Video Game Producer',
+    'Retail Front End Manager', 'Retail Front End Supervisor', 'Retail Front End Associate', 'Retail Front End Clerk',
+    'Developer, Real Estate', 'Developer, Curriculum', 'Training Developer', 'Front End Clerk']) {
     assert.strictEqual(look(title).clear, null, title);
   }
   assert.strictEqual(look('Real Estate Developer').items.length, 0);
@@ -63,7 +65,8 @@ test('who a job supports does not become the job', () => {
 
 test('ordinary titles with team names or level words are still clear', () => {
   for (const [title, slug] of [['Software Engineer, Payments', 'software'], ['Senior Product Marketing Manager', 'marketing'], ['Lead Data Analyst (Growth)', 'data'],
-    ['Corporate Recruiter', 'hr'], ['Staff Accountant II', 'accounting'], ['Regional Sales Manager', 'sales']]) assert.strictEqual(look(title).clear, slug, title);
+    ['Corporate Recruiter', 'hr'], ['Staff Accountant II', 'accounting'], ['Regional Sales Manager', 'sales'], ['Front End Developer', 'software'],
+    ['Senior Recruiter - Remote (US)', 'hr'], ['Tax Accountant', 'accounting'], ['Content Writer', 'media']]) assert.strictEqual(look(title).clear, slug, title);
 });
 
 test('the words about the work outrank words like manager or coordinator', () => {

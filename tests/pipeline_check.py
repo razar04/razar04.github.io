@@ -61,7 +61,10 @@ CASES = [
     (["Remote - Canada or New York, NY"], (["ny"], 0)),
     (["Remote in Canada or hybrid in the United States"], ([], 0)),
     (["New York, NY"], (["ny"], 0)),
-    (["Remote-Friendly (Travel Required)", "San Francisco, CA"], (["ca"], 2)),   # not clearly remote: stays off the filter
+    (["Remote-Friendly (Travel Required)", "San Francisco, CA"], (["ca"], 0)),   # not clearly remote: stays off the filter
+    (["Remote-Friendly (Travel Required), United States"], ([], 0)),
+    (["Remote Friendly, United States; New York, NY"], (["ny"], 0)),
+    (["Remote-Friendly (Travel Required)"], ([], 2)),
 ]
 for given, expected in CASES:
     got = listings.places(given, False)
