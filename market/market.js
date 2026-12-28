@@ -1,5 +1,5 @@
 /* Loads the data, then draws the page: a plain answer first, then the comparison board and the detail panel.
-   The opening says where you stand; the board says compared with what; the panel says where it is heading and what to do. */
+   The opening says where you stand; the board says compared with what; the panel says what has changed and what to do. */
 (() => {
 'use strict';
 const byId = id => document.getElementById(id);
@@ -24,7 +24,8 @@ fetch('data/app.json')
 function start(MK) {
 const C = window.createCore(MK);
 const SECTIONS = window.createSections(C);
-const { h, s, pct, date, fullDate, ordinal, plural, has, FIELD, SLUGS, BAND } = C;
+const { h, s, pct, date, fullDate, ordinal, plural, has, FIELD, SLUGS } = C;
+const CL = window.claims;
 const st = C.store();
 
 /* one choice of time span drives the squares, the ranks, the board and the chart */
@@ -32,7 +33,7 @@ const LENSES = {
   q: { label: '3 months', over: 'over the past 3 months', bench: '3 months ago', then: 'three months ago', range: '3M' },
   yoy: { label: '1 year', over: 'over the past year', bench: 'A year ago', then: 'a year ago', range: '1Y' },
   y3: { label: '3 years', over: 'over 3 years', bench: '3 years ago', then: 'three years ago', range: '3Y' },
-  level: { label: 'Since 2020', over: 'against before the pandemic', bench: 'Before the pandemic', then: 'before the pandemic', range: 'All' },
+  level: { label: 'Since 2020', over: 'against February 2020', bench: 'February 2020', then: 'in February 2020', range: 'All' },
 };
 const KEYS = Object.keys(LENSES);
 const RANGES = { '3M': 13, '6M': 26, '1Y': 52, '2Y': 104, '3Y': 156, '5Y': 260, All: MK.dates.length - C.WIN };
@@ -59,7 +60,6 @@ const sheetMode = () => matchMedia('(max-width:1060px)').matches;
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const glide = () => calm() ? 'auto' : 'smooth';
 const side = byId('side'), scrim = byId('scrim'), view = byId('view'), openBox = byId('open');
-const noun = f => f === 'all' ? '' : f === 'data' ? 'analytics ' : FIELD[f].name.toLowerCase().replace(/^it /, 'IT ') + ' ';
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 /* redraws part of the page and leaves keyboard focus on the same control, or failing that on a neighbour */
 function keepFocus(box, draw) {
@@ -72,14 +72,6 @@ function keepFocus(box, draw) {
 }
 /* somewhere to land after choosing or jumping: a heading takes focus without joining the tab order */
 const land = el => { if (!el) return; el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); };
-
-/* a move one point either side of the 4% line is a close call, and says so */
-function momentum(q) {
-  const r = Math.round(q), size = Math.abs(r);
-  if (size === BAND) return `Steady, close to ${r > 0 ? 'rising' : 'falling'}`;
-  if (size === BAND + 1) return `${r > 0 ? 'Rising' : 'Falling'}, only just`;
-  return C.DIRWORD[C.dir(q)];
-}
 
 /* draws a part that lists open roles, and draws it again once that field's list has arrived */
 function withRoles(slugs, el, draw) {
@@ -173,22 +165,22 @@ let squares = null;
 function unit(slug) {
   const cells = Array.from({ length: 100 }, (_, i) => h('i', { style: `transition-delay:${(i % 20) * 9 + Math.floor(i / 20) * 24}ms` }));
   const say = h('p', { class: 'say', 'aria-live': 'polite' }), mkt = h('p', { class: 'mkt' }), extraKey = h('span', {}), goneKey = h('span', {}, h('i', { class: 'off' }), 'Ads that have gone');
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Compare today with' },
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Compare the latest 8 weeks with' },
     KEYS.map(k => h('button', { type: 'button', 'data-k': k, text: LENSES[k].bench, onclick: () => setLens(k) })));
   function draw() {
     const count = x => { const m = C.metrics(x, 'new'); return Math.round(ui.lens === 'level' ? m.level : 100 + m[ui.lens]); };
     const v = count(slug), a = count('all'), over = Math.max(0, v - 100);
-    say.replaceChildren(`For every 100 new ${noun(slug)}job ads ${LENSES[ui.lens].then}, there are `, h('em', { text: v }), ' today.');
+    say.replaceChildren(`For every 100 new ${CL.NOUN[slug] ? CL.NOUN[slug] + ' ' : ''}job ads ${LENSES[ui.lens].then}, the latest 8 weeks had `, h('em', { text: v }), '.');
     /* above 100, the extra ads are shown as differently coloured squares at the end */
     cells.forEach((q, i) => { q.className = over && i >= 100 - Math.min(over, 100) ? 'extra' : i < Math.min(v, 100) ? 'on' : ''; });
     goneKey.hidden = v >= 100; extraKey.hidden = !over; extraKey.replaceChildren(h('i', { class: 'extra' }), `${over} more than then`);
-    mkt.textContent = slug === 'all' ? 'Seasonally adjusted, so this is not just the time of year.' : `Across all US jobs the same count is ${a}. ${v > a + 2 ? 'Your field is holding up better.' : v < a - 2 ? 'Your field is doing worse.' : 'About the same as everyone.'}`;
+    mkt.textContent = slug === 'all' ? 'Indeed adjusts for the usual seasonal pattern. Holidays can still move a reading.' : `Across all US jobs the same count is ${a}.`;
     [...seg.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === ui.lens)));
   }
   const el = h('div', { class: 'unit' }, say,
     h('div', { class: 'grid100', 'aria-hidden': 'true' }, cells),
-    h('div', { class: 'key' }, h('span', {}, h('i'), 'Ads there today'), goneKey, extraKey),
-    h('div', { class: 'against' }, h('span', { text: 'Compare today with' }), seg, mkt));
+    h('div', { class: 'key' }, h('span', {}, h('i'), 'Ads in the latest 8 weeks'), goneKey, extraKey),
+    h('div', { class: 'against' }, h('span', { text: 'Compare them with' }), seg, mkt));
   draw();
   return { el, draw };
 }
@@ -214,9 +206,10 @@ function answersList() {
   const f = mine(), el = h('ul', { class: 'answers', id: 'answers' });
   withRoles([f], el, () => {
     const m = C.metrics(f), all = C.metrics('all'), first = C.actions(f, { state: state(), stage: st.get().stage || 'looking' })[0];
+    const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true);
     el.replaceChildren(
-      answer('Where you stand', `${ordinal(C.rank(f, 'new', 'yoy'))} of 20 office fields`, 'for new job ads over the past year', 'stand'),
-      answer('Where it\u2019s heading', momentum(m.q), `${pct(m.q)} in 3 months; all jobs ${pct(all.q)}`, 'heading'),
+      answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} with holiday weeks left out`}`, 'stand'),
+      answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.bare.q) === Math.round(m.q) ? '' : `; holiday weeks left out: ${pct(m.bare.q)}`}`, 'recent'),
       answer('What to do first', first.title, 'See the short list', 'next'));
   });
   return el;
@@ -229,7 +222,7 @@ function drawOpening() {
     text = h('div', {},
       h('p', { class: 'kicker', text: `US office job market, 8 weeks to ${through}` }),
       h('h1', { text: 'Is your job market getting better or worse?' }),
-      h('p', { class: 'sub', text: 'Find your kind of work and get a straight answer: where you stand, where it is heading, and what to do this week. No sign-up.' }),
+      h('p', { class: 'sub', text: 'Find your kind of work and see where it stands, what has changed and what to do this week. No sign-up.' }),
       h('button', { type: 'button', class: 'ask', onclick: pick }, h('span', { text: 'Your job title\u2026' }), h('b', { text: 'See where I stand' })));
   } else {
     const v = C.verdict(f);
@@ -237,7 +230,7 @@ function drawOpening() {
       h('p', { class: 'kicker', text: `${FIELD[f].name}, US, 8 weeks to ${through}` }),
       h('h1', { text: v.headline + '.' }),
       h('p', { class: 'sub', text: v.versus }),
-      h('p', { class: 'you' }, h('b', { text: v.you.title + ' ' }), v.you.body, v.caveat ? h('small', { text: v.caveat }) : null),
+      h('p', { class: 'you' }, v.longer, h('small', { text: [v.holiday, v.other, 'These are job ads, not your own chances.'].filter(Boolean).join(' ') })),
       answersList());
   }
   openBox.replaceChildren(...[sinceStrip(), h('div', { class: f ? 'open-in' : 'open-in first' }, text, squares.el)].filter(Boolean));
@@ -250,8 +243,8 @@ function drawFour() {
   const me = mine(), other = ui.sel !== me && ui.sel !== 'all' ? ui.sel : '';
   const ranks = KEYS.map(k => rankOf(me, k)), lo = Math.min(...ranks), hi = Math.max(...ranks);
   const [title, sub, heads, holder, legend] = fourBox.parts;
-  title.textContent = hi - lo >= 5 ? 'Your rank depends on the question' : 'Your rank is steady across time spans';
-  sub.textContent = hi - lo >= 5 ? `Anywhere from ${ordinal(lo)} to ${ordinal(hi)} of 20, depending on how far back you look.` : `Between ${ordinal(lo)} and ${ordinal(hi)} of 20, however far back you look.`;
+  title.textContent = 'Your rank by time span';
+  sub.textContent = lo === hi ? `${ordinal(lo)} of 20 on every time span.` : `From ${ordinal(lo)} to ${ordinal(hi)} of 20, depending on how far back you look.`;
   if (ui.kind === 'total') sub.textContent += ' Counting all ads, not just new ones.';
   keepFocus(heads, () => heads.replaceChildren(...KEYS.map((k, i) => h('button', { type: 'button', 'data-f': `rank-${k}`, 'aria-pressed': String(ui.lens === k), 'aria-label': `${ordinal(ranks[i])} of 20 ${LENSES[k].over}`, onclick: () => setLens(k) }, h('b', { text: ordinal(ranks[i]) }), LENSES[k].label))));
   const W = Math.max(280, holder.clientWidth), H = 180, top = 8, bottom = 8;
@@ -284,9 +277,9 @@ function fourSection() {
 /* ---------- the board ---------- */
 let rows = new Map(), list = null, boardNote = null, lensSeg = null;
 function makeRow(slug) {
-  const parts = { rk: h('span', { class: 'rk' }), nm: h('span', { class: 'nm' }), band: h('span', { class: 'band' }), zero: h('span', { class: 'zero' }), fill: h('span', { class: 'fill' }), val: h('span', { class: 'val' }), mv: h('span', { class: 'mv' }) };
+  const parts = { rk: h('span', { class: 'rk' }), nm: h('span', { class: 'nm' }), zero: h('span', { class: 'zero' }), fill: h('span', { class: 'fill' }), val: h('span', { class: 'val' }), mv: h('span', { class: 'mv' }) };
   const btn = h('button', { type: 'button', class: 'row' + (slug === 'all' ? ' allrow' : ''), onclick: () => select(slug) },
-    parts.rk, parts.nm, h('span', { class: 'bar', 'aria-hidden': 'true' }, parts.band, parts.zero, parts.fill), parts.val, parts.mv);
+    parts.rk, parts.nm, h('span', { class: 'bar', 'aria-hidden': 'true' }, parts.zero, parts.fill), parts.val, parts.mv);
   return { li: h('li', {}, btn), btn, ...parts };
 }
 function drawBoard(animate) {
@@ -302,7 +295,6 @@ function drawBoard(animate) {
     const r = rows.get(x), q = v[x], d = C.dir(q);
     r.rk.textContent = x === 'all' ? '' : ++n;
     r.nm.replaceChildren(...[x === 'all' ? 'All US jobs' : FIELD[x].name, x === mine() ? h('em', { text: 'You' }) : null].filter(Boolean));
-    r.band.style.cssText = `left:${at(-BAND)}%;width:${at(BAND) - at(-BAND)}%`;
     r.zero.style.left = at(0) + '%';
     r.fill.className = `fill ${d} ${q >= 0 ? 'pos' : 'neg'}`;
     r.fill.style.left = at(Math.min(0, q)) + '%';
@@ -318,7 +310,9 @@ function drawBoard(animate) {
   /* slide each row from where it was to where it is now */
   if (animate && !calm()) rows.forEach((r, k) => { const d = before.get(k) - r.li.getBoundingClientRect().top; if (d) r.li.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' }); });
   const kind = ui.kind === 'new' ? 'new job ads' : 'all job ads';
-  boardNote.textContent = key === 'level' ? `Where ${kind} sit against early 2020. Grey: within 4% of zero.` : `Change in ${kind} ${LENSES[key].over}. Grey: within 4%, which is normal wobble.`;
+  const holidays = CL.holidays(MK.dates, ui.kind);
+  boardNote.textContent = (key === 'level' ? `Where ${kind} sit against February 2020.` : `Change in ${kind} ${LENSES[key].over}.`)
+    + (holidays.length ? ` Includes the week after ${holidays.join(' and ')}, when new ads usually dip.` : '');
   [...lensSeg.children].forEach((b, i) => b.setAttribute('aria-pressed', String(KEYS[i] === key)));
   markRows();
 }
@@ -370,7 +364,7 @@ function chartSection() {
   const se = C.season();
   const sec = h('section', { class: 'sec' }, title, ranges, custom, el, chips,
     h('details', { class: 'tbl' }, h('summary', { text: 'See the numbers' }), tableBox),
-    h('p', { class: 'small', text: `Line: 8-week average. Dots: single weeks. Seasonal swings are already removed: across all jobs, new ads in ${se.nowName} usually run ${C.againstAverage(se.pct[se.now])}.` }));
+    h('p', { class: 'small', text: `Line: 8-week average. Dots: single weeks. Indeed adjusts for the usual seasonal pattern, but holiday weeks can still dip. Before adjustment, new ads across all jobs usually run ${C.againstAverage(se.pct[se.now])} in ${se.nowName}.` }));
   chart = C.chart(el, { series: series(), kind: ui.kind, mode: ui.mode, height: 230, endLabels: true, ...windowOf() });
   legend(); tableBox.replaceChildren(chart.table());
   return sec;
@@ -452,20 +446,20 @@ function drawSide() {
   const sel = ui.sel, f = mine(), v = C.verdict(sel, ui.kind), m = v.m, isAll = sel === 'all', own = !!f && sel === f;
   const stat = (x, label) => h('div', {}, h('b', { class: C.dir(x), text: pct(x) }), h('span', { text: label }));
   const stats = h('div', { class: 'stats' }, stat(m.q, '3 months'), stat(m.yoy, '1 year'), stat(m.y3, '3 years'));
-  const d = C.dir(m.q);
-  /* your own field: the opening already says where you stand, so the panel starts with where it is heading */
+  const holiday = v.holiday ? h('p', { class: 'small', text: v.holiday }) : null;
+  /* your own field: the opening already says where you stand, so the panel starts with what has changed lately */
   const head = own
-    ? [h('p', { class: 'q', text: 'Where it\u2019s heading' }),
-      h('h2', { class: 'long', text: d === 'up' ? 'It has been picking up over the last three months.' : d === 'down' ? 'It has been sliding over the last three months.' : 'Not much has moved in the last three months.' }),
-      h('p', { class: 'versus', text: `${ui.kind === 'new' ? 'New' : 'All'} ${noun(sel)}job ads are ${pct(m.q)} over three months; all jobs are ${pct(v.all.q)}. ${momentum(m.q)}.` }), stats]
-    : [h('h2', { text: v.headline }), v.versus ? h('p', { class: 'versus', text: v.versus }) : null, f && !isAll ? headToHead(sel, f) : stats];
+    ? [h('p', { class: 'q', text: 'Past 3 months' }),
+      h('h2', { class: 'long', text: v.three }),
+      h('p', { class: 'versus', text: `${CL.subject(sel, ui.kind)} are ${pct(m.q)} over three months; all jobs are ${pct(v.all.q)}.` }), stats, holiday]
+    : [h('h2', { text: v.headline + '.' }), v.versus ? h('p', { class: 'versus', text: v.versus }) : null, f && !isAll ? headToHead(sel, f) : stats, holiday];
   side.setAttribute('aria-label', `${FIELD[sel].name}: detail`);
   keepFocus(side, () => side.replaceChildren(...[
     h('section', { class: 'sec' },
       h('div', { class: 'd-head' }, h('b', { text: FIELD[sel].name }), h('div', {},
         isAll ? null : own ? h('span', { class: 'tag', text: 'Your field' }) : h('button', { type: 'button', class: 'make', text: f ? 'Switch to this' : 'This is my field', onclick: () => choose(sel) }),
         h('button', { type: 'button', class: 'close', 'aria-label': 'Close', text: '\u00D7', onclick: closeSheet }))),
-      head, isAll ? null : payLine(sel)),
+      head.filter(Boolean), isAll ? null : payLine(sel)),
     chartSection(),
     !isAll && (own || !f) ? todoSection(sel) : null,
     isAll ? null : rolesSection(sel),

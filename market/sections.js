@@ -195,9 +195,9 @@ const method = { id: 'method', title: 'How we measure, and what we can\u2019t', 
   const link = (text, url) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noopener', text }));
   return [title('How the numbers are built'), items('', [
       'New ads are those posted in the past 7 days. All ads includes older ones still listed.',
-      'Every field figure is an 8-week average, so one unusual week cannot flip the story.',
-      'Rising or falling means a change bigger than 4%. Anything smaller is called steady.',
-      'Indeed has already removed the usual seasonal pattern, so a change is not just the time of year.',
+      'Every field figure is an 8-week average, which softens, but does not remove, the effect of one unusual week.',
+      'Up or down is the sign of the rounded figure. A headline states it only when it holds with and without holiday weeks. No threshold sorts changes into rising or falling.',
+      'Indeed adjusts for the usual seasonal pattern, but holidays can still move a reading. New ads dipped in the weeks after Thanksgiving, Christmas and Labor Day in every year from 2021 to 2025.',
       'Indeed revises past values, so a figure can shift a little from one update to the next.',
     ]),
     title('What changed from the earlier dashboard'),

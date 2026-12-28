@@ -8,6 +8,7 @@ const read = file => JSON.parse(fs.readFileSync(path.join(MARKET, file), 'utf8')
 function load({ listings, today } = {}) {
   global.window = global.window || {};
   global.fetch = async url => ({ ok: true, json: async () => (listings ? listings(url) : read(url)) });
+  require(path.join(MARKET, 'claims.js'));
   require(path.join(MARKET, 'core.js'));
   const MK = read('data/app.json');
   return { MK, read, C: window.createCore(MK, { today: today || MK.openings.fetched.slice(0, 10) }) };

@@ -1,12 +1,12 @@
 /* Figures and shared parts for the job market page. Every number on screen is computed here or in sections.js.
    Rules, in one place:
      - Source series are Indeed's seasonally adjusted, 7-day-average indexes (Feb 1, 2020 = 100), sampled weekly.
-     - A "reading" is the average of the last 8 weekly values, so one odd week can't change the story.
+     - A "reading" is the average of the last 8 weekly values, which softens, but doesn't remove, one odd week.
      - Changes compare one 8-week reading with another (3 months = 13 weeks back, 1 year = 52, 3 years = 156).
-     - A move only counts as rising or falling when it is bigger than 4% (about the size of normal wobble). */
+     - A direction is stated only when it holds with and without holiday weeks. The wording lives in claims.js. */
 window.createCore = (MK, opts) => {   /* opts.today fixes the date, for tests */
 'use strict';
-const WIN = 8, BAND = 4, DAY = 864e5;
+const WIN = 8, DAY = 864e5, CL = window.claims;
 
 /* ---------- DOM ---------- */
 function add(el, kids) {
@@ -61,53 +61,28 @@ const SLUGS = MK.fields.map(f => f.slug);
 const stateName = c => has(MK.states, c) ? MK.states[c] : '';
 
 /* ---------- analytics ---------- */
-const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
-const meanAt = (a, i) => avg(a.slice(Math.max(0, i - WIN + 1), i + 1));
+const meanAt = (a, i) => CL.reading(a, i);
 const roll = a => a.map((_, i) => meanAt(a, i));
 const change = (a, weeks) => (meanAt(a, a.length - 1) / meanAt(a, a.length - 1 - weeks) - 1) * 100;
 const cache = new Map();
+/* level, q, yoy and y3 use every week; .bare holds the same figures with holiday weeks left out */
 function metrics(slug, kind = 'new') {
   const key = `${slug}|${kind}`;
-  if (!cache.has(key)) {
-    const a = MK.series[slug][kind], r = roll(a);
-    let pi = WIN - 1;
-    for (let i = WIN; i < r.length; i++) if (r[i] > r[pi]) pi = i;
-    cache.set(key, {
-      level: r[r.length - 1], yoy: change(a, 52), q: change(a, 13), y3: change(a, 156),
-      peak: r[pi], peakDate: MK.dates[pi], vsPeak: (r[r.length - 1] / r[pi] - 1) * 100, lastWeek: a[a.length - 1],
-    });
-  }
+  if (!cache.has(key)) cache.set(key, CL.figures(MK.series[slug][kind], MK.dates, kind));
   return cache.get(key);
 }
-const order = (kind, key) => [...SLUGS].sort((a, b) => metrics(b, kind)[key] - metrics(a, kind)[key]);
-const rank = (slug, kind, key) => order(kind, key).indexOf(slug) + 1;
-/* judged on the rounded figure people see, so "+4%" can never be labelled rising */
-const dir = v => Math.round(v) > BAND ? 'up' : Math.round(v) < -BAND ? 'down' : 'flat';
-const DIRWORD = { up: 'Rising', flat: 'Steady', down: 'Falling' };
-const ARROW = { up: '\u25B2', flat: '\u25C6', down: '\u25BC' };
+const order = (kind, key, bare) => { const v = x => (bare ? metrics(x, kind).bare : metrics(x, kind))[key]; return [...SLUGS].sort((a, b) => v(b) - v(a)); };
+const rank = (slug, kind, key, bare) => order(kind, key, bare).indexOf(slug) + 1;
+/* colour only: up, down or unchanged, from the rounded figure on screen */
+const dir = v => Math.round(v) > 0 ? 'up' : Math.round(v) < 0 ? 'down' : 'flat';
 
-function levelPhrase(level) {
-  return level < 97 ? `${Math.round(100 - level)}% below pre-pandemic` : level > 103 ? `${Math.round(level - 100)}% above pre-pandemic` : 'about its pre-pandemic level';
-}
-
+/* the words for one field; all of them come from claims.js */
 function verdict(slug, kind = 'new') {
-  const m = metrics(slug, kind), all = metrics('all', kind), f = FIELD[slug];
-  const q = dir(m.q), y = dir(m.yoy), low = m.level < 85;
-  const headline = q === 'up' ? (y === 'down' ? 'Turning up, but still behind last year' : low ? 'Picking up, from a low base' : 'Picking up')
-    : q === 'down' ? (y === 'up' ? 'Ahead of last year, but slowing' : 'Cooling')
-    : y === 'down' ? 'Stuck below last year' : y === 'up' ? 'Ahead of last year, now level' : low ? 'Flat, and still well below normal' : 'Holding steady';
-  const tone = (q === 'down' && y !== 'up') || (low && q !== 'up') ? 'tough' : (q === 'up' && !low) || (y === 'up' && m.level >= 100 && q !== 'down') ? 'good' : 'mixed';
-  const gap = m.yoy - all.yoy;
-  const versus = slug === 'all' ? '' : Math.abs(gap) < 3 ? `Moving in line with the wider job market (${pct(all.yoy)} in a year).`
-    : `${gap > 0 ? 'Holding up better' : 'Doing worse'} than the wider job market: ${pct(m.yoy)} vs ${pct(all.yoy)} in a year.`;
-  const noun = slug === 'all' ? '' : f.name + ' ';
-  let you;
-  if (m.y3 < -10) you = { title: "It isn't just you.", body: `There are ${Math.abs(Math.round(m.y3))}% fewer new ${noun}job ads than three years ago.` };
-  else if (m.level < 90) you = { title: "It isn't just you.", body: `New ${noun}job ads are ${Math.round(100 - m.level)}% below their pre-pandemic level.` };
-  else if (m.yoy < -BAND) you = { title: 'The market got harder.', body: `New ${noun}job ads are down ${Math.abs(Math.round(m.yoy))}% in a year.` };
-  else you = { title: "The market isn't the main headwind.", body: `New ${noun}job ads are ${m.yoy > BAND ? 'up on' : 'about level with'} a year ago, so look at where and how you apply.` };
-  const caveat = q === 'up' && low ? 'Three months of gains is not yet a recovery.' : y === 'flat' && m.y3 < -10 ? 'Flat over a year does not mean the decline is over.' : '';
-  return { headline, tone, versus, you, caveat, m, all, q, y, gap };
+  const m = metrics(slug, kind), all = metrics('all', kind);
+  return {
+    m, all, headline: CL.headline(slug, kind, m), versus: CL.versus(slug, m, all), three: CL.threeMonths(m), longer: CL.longer(slug, kind, m),
+    holiday: CL.holidayNote(CL.holidays(MK.dates, kind), m), other: kind === 'new' ? CL.otherAds(m, metrics(slug, 'total')) : '',
+  };
 }
 
 /* ---------- time of year (all US jobs; field series are already adjusted for it) ---------- */
@@ -320,8 +295,9 @@ function copyText(text, btn) {
 
 /* ---------- sharing ---------- */
 function summaryText(slug) {
-  const v = verdict(slug), f = FIELD[slug];
-  return `${f.name} job market: ${v.headline.toLowerCase()}. New job ads ${pct(v.m.yoy)} vs a year ago (all jobs ${pct(v.all.yoy)}), ${pct(v.m.q)} in the last 3 months. US, seasonally adjusted, 8 weeks to ${fullDate(MK.meta.through)}. Data: Indeed Hiring Lab. ${location.origin}${location.pathname}#f=${slug}`;
+  const v = verdict(slug);
+  return [`${v.headline}.`, `Past year ${pct(v.m.yoy)} (all jobs ${pct(v.all.yoy)}), past 3 months ${pct(v.m.q)}.`,
+    `US, seasonally adjusted, 8 weeks to ${fullDate(MK.meta.through)}.`, v.holiday, `Data: Indeed Hiring Lab. ${location.origin}${location.pathname}#f=${slug}`].filter(Boolean).join(' ');
 }
 function wrapText(ctx, text, x, y, width, lh) {
   let line = '';
@@ -338,8 +314,8 @@ async function shareCard(slug, t) {
   x.fillStyle = t.fg; x.font = `700 30px ${t.body}`; x.fillText(t.brand, 64, 76);
   x.fillStyle = t.muted; x.font = `400 24px ${t.body}`; x.textAlign = 'right'; x.fillText(`US, 8 weeks to ${date(MK.meta.through, { month: 'short', day: 'numeric', year: 'numeric' })}`, 1136, 76); x.textAlign = 'left';
   x.fillStyle = t.accent; x.font = `600 30px ${t.body}`; x.fillText(f.name, 64, 160);
-  x.fillStyle = t.fg; x.font = `${t.headWeight || 600} 62px ${t.head}`;
-  const end = wrapText(x, v.headline, 64, 230, 640, 68);
+  x.fillStyle = t.fg; x.font = `${t.headWeight || 600} 46px ${t.head}`;
+  const end = wrapText(x, v.headline, 64, 224, 650, 54);
   [[pct(v.m.yoy), 'new ads, past year'], [pct(v.m.q), 'past 3 months'], [pct(v.all.yoy), 'all jobs, past year']].forEach(([a, b], i) => {
     const px = 64 + i * 222;
     x.fillStyle = t.fg; x.font = `600 52px ${t.head}`; x.fillText(a, px, Math.max(end + 110, 420));
@@ -353,7 +329,8 @@ async function shareCard(slug, t) {
     x.stroke();
   }
   x.fillStyle = t.muted; x.font = `400 20px ${t.body}`; x.fillText('Last 2 years. Colour: this field. Grey: all jobs.', 760, 480);
-  x.fillText('Job ads are not hires. Data: Indeed Hiring Lab (CC BY 4.0), seasonally adjusted.', 64, 582);
+  if (v.holiday) wrapText(x, v.holiday, 64, 534, 1072, 24);
+  x.fillText('Job ads are not hires. Data: Indeed Hiring Lab (CC BY 4.0), seasonally adjusted.', 64, 590);
   return c;
 }
 function shareSheet(slug, theme) {
@@ -520,5 +497,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, DIRWORD, ARROW, levelPhrase, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN, BAND };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };
