@@ -1,6 +1,7 @@
 /* Suggests up to three fields from a job title and, optionally, a few words about the work.
-   Whole words and phrases only. A suggestion is "strong" only when the words clearly name the job;
-   otherwise it is shown as a loose fit, and work outside the 20 office fields gets no suggestion. */
+   Whole words and phrases only. A suggestion is "strong" only when the words clearly name the job and the
+   rest of the title is understood too; "Curriculum Developer" is not a software job because it says developer.
+   Work outside the 20 office fields gets no suggestion. */
 window.matcher = (() => {
 'use strict';
 
@@ -39,7 +40,7 @@ const FIELDS = {
     related: 'audit, tax, ledger, month end, reconciliation, invoice, gaap, financial statement, billing',
   },
   insurance: {
-    named: 'insurance agent, insurance broker, underwriter, underwriting, claims adjuster, claims examiner, claims analyst, claims specialist, actuary, actuarial, insurance',
+    named: 'insurance agent, insurance broker, underwriter, underwriting, claims adjuster, claims examiner, claims analyst, claims specialist, actuary, actuarial, insurance producer, insurance',
     related: 'claim, policyholder, premium, coverage',
   },
   hr: {
@@ -51,7 +52,7 @@ const FIELDS = {
     related: 'administrative, assistant, calendar, scheduling, travel arrangement, expense report, executive support, office supply, meeting logistic, clerical, filing, chief of staff',
   },
   marketing: {
-    named: 'marketing, marketer, marketing manager, digital marketer, brand manager, growth marketer, seo, sem specialist, social media manager, demand generation, product marketing, email marketing, content marketing, campaign manager',
+    named: 'marketing, marketer, marketing manager, digital marketer, brand manager, growth marketer, seo, sem specialist, social media manager, demand generation, product marketing, email marketing, content marketing, campaign manager, media buyer',
     related: 'brand, campaign, growth, social media, seo, lifecycle, advertising, lead generation, event marketing, go to market',
   },
   media: {
@@ -92,6 +93,10 @@ const FIELDS = {
 const SHARED = [
   ['business analyst', ['itsys', 'data', 'pm']],
   ['system engineer', ['indeng', 'itops', 'itsys'], 'This title is used for both IT and industrial work.'],
+  ['curriculum developer, instructional designer', ['hr', 'media'], 'Curriculum design has no field of its own.'],
+  ['content developer', ['media', 'hr']],
+  ['document controller', ['admin']],
+  ['inventory controller, stock controller, production controller, material controller', ['logistics', 'accounting']],
   ['marketing analyst', ['data', 'marketing']],
   ['operation analyst, business operation analyst', ['data', 'pm', 'logistics']],
   ['business operation, strategy and operation, strategic operation', ['pm', 'mgmt', 'admin']],
@@ -116,6 +121,12 @@ const SHARED = [
 
 /* work the 20 office fields leave out. It wins unless the title also clearly names one of the fields. */
 const OUTSIDE = 'nurse, nursing, physician, doctor, surgeon, dentist, dental, pharmacist, therapist, veterinarian, medical, clinical, teacher, teaching, professor, tutor, lecturer, school, lawyer, attorney, counsel, paralegal, legal, driver, courier, pilot, flight attendant, chef, cook, barista, bartender, waiter, waitress, electrician, plumber, carpenter, welder, mechanic, machinist, hvac technician, laborer, janitor, custodian, housekeeper, cleaner, security guard, police, firefighter, paramedic, social worker, counselor, librarian, nanny, childcare, caregiver, hairstylist, barber, cosmetologist, farmer, cashier, actor, musician, dancer, artist, athlete, chemist, biologist, lab technician, research scientist';
+
+/* these contain a word that names a field, but are a different kind of work altogether */
+const ELSEWHERE = 'real estate developer, property developer, land developer, physical security, air traffic controller';
+
+/* words around a job name that don't change what the job is */
+const FILLER = 'lead, head, chief, staff, associate, specialist, officer, intern, trainee, entry, level, corporate, technical, global, regional, national, of, the, and, a, an, to, for, at, in, on, remote, hybrid, team, group, new, grad, graduate, experienced, full, part, time, contract, temporary, inside, outside, field, enterprise, commercial, territory, mid, market, clerk, representative, professional, executive, agent, administrator, assistant, consultant, partner, digital, general, business, client, office, vp, svp, evp, avp, vice, president';
 
 const CAUTION = { mgmt: 'Those are shift and general managers, so this may not reflect office operations work.' };
 
@@ -153,7 +164,7 @@ for (const [slug, f] of Object.entries(FIELDS)) {
   for (const p of list(f.related)) put(p, { slug, named: false, rank: 0 });
 }
 for (const [phrases, slugs, note] of SHARED) for (const p of list(phrases)) slugs.forEach((slug, rank) => put(p, { slug, named: false, rank, note }));
-const outside = new Set(list(OUTSIDE));
+const outside = new Set(list(OUTSIDE)), elsewhere = new Set(list(ELSEWHERE)), filler = new Set(list(FILLER));
 const vocabulary = new Set([...table.keys()].flatMap(p => p.split(' ')));
 
 /* longest phrases first, and a word is only counted once */
@@ -191,22 +202,33 @@ function match(title, duties) {
     const full = [...vocabulary].filter(w => w.startsWith(last));
     if (full.length && full.length <= 4) { const word = full.sort((a, b) => a.length - b.length)[0]; t[t.length - 1] = word; typed[typed.length - 1].show = word; typing = true; }
   }
+  if (phrases(t, elsewhere).length) return { fit: 'none', results: [] };
+
   const scores = new Map();
-  const add = (hits, inTitle) => hits.forEach(({ phrase, at }) => table.get(phrase).forEach(e => {
+  const add = (hits, inTitle, source) => hits.forEach(({ phrase, at }) => table.get(phrase).forEach(e => {
     const s = scores.get(e.slug) || { slug: e.slug, score: 0, named: 0, described: 0, at: -1, said: [], mentioned: [], note: null };
     const points = (e.named ? (inTitle ? 6 : 3) : (inTitle ? 2 : 1)) - e.rank * 0.3;
     s.score += points;
     if (e.named && inTitle && !typing) s.named++;
     if (e.named && !inTitle) s.described++;
     if (inTitle) s.at = Math.max(s.at, at);
-    const own = (inTitle ? typed : about).slice(at, at + phrase.split(' ').length).map(w => w.show).join(' ');
-    (inTitle ? s.said : s.mentioned).push({ own, points });
+    const own = source.slice(at, at + phrase.split(' ').length).map(w => w.show).join(' ');
+    (source === typed ? s.said : s.mentioned).push({ own, points });
     if (e.note) s.note = e.note;
     scores.set(e.slug, s);
   }));
-  const inTitle = phrases(t, table);
-  add(inTitle, true);
-  add(phrases(d, table), false);
+  const found = phrases(t, table);
+  /* "Executive Assistant to the VP of Sales": what follows "to" or "for" says who the job supports, not what it is */
+  const covered = new Set(found.flatMap(h => h.phrase.split(' ').map((_, k) => h.at + k)));
+  const cut = t.findIndex((w, i) => (w === 'to' || w === 'for') && !covered.has(i));
+  const inTitle = found.filter(h => cut < 0 || h.at < cut);
+  add(inTitle, true, typed);
+  add(found.filter(h => !inTitle.includes(h)), false, typed);
+  add(phrases(d, table), false, about);
+
+  /* words in the main part of the title (before any comma, bracket or dash) that nothing accounts for */
+  const head = tokens(String(title || '').split(/[,(|:]| [-\u2013\u2014] /)[0]).length;
+  const unexplained = t.slice(0, head).some((w, i) => !covered.has(i) && !filler.has(w));
 
   const named = inTitle.some(h => table.get(h.phrase).some(e => e.named));
   if (!named && phrases(t, outside).length) return { fit: 'none', results: [] };
@@ -215,7 +237,7 @@ function match(title, duties) {
   const ranked = [...scores.values()].sort((a, b) => b.score - a.score || b.at - a.at).slice(0, 3);
   const results = ranked.map((s, i) => ({
     slug: s.slug, why: reason(s), note: s.note || CAUTION[s.slug] || null,
-    strong: i === 0 && (s.named > 0 || s.described >= 2) && (ranked.length === 1 || s.score > ranked[1].score),
+    strong: i === 0 && !unexplained && (s.named > 0 || s.described >= 2) && (ranked.length === 1 || s.score > ranked[1].score),
   }));
   return { fit: !results.length ? 'none' : results[0].strong ? 'good' : 'loose', results };
 }

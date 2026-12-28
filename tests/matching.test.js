@@ -46,6 +46,26 @@ test('duties settle a title that two kinds of work share', () => {
   assert.strictEqual(look('Business Developer').slugs[0], 'sales');
 });
 
+test('a familiar word inside a different job is not a clear match', () => {
+  /* found by the independent review of the first version */
+  for (const title of ['Real Estate Developer', 'Curriculum Developer', 'Document Controller', 'Physical Security Analyst', 'Training Content Developer',
+    'CNC Programmer', 'Air Traffic Controller', 'Inventory Controller', 'Video Game Producer']) {
+    assert.strictEqual(look(title).clear, null, title);
+  }
+  assert.strictEqual(look('Real Estate Developer').items.length, 0);
+  assert.strictEqual(look('Physical Security Analyst').items.length, 0);
+  assert.strictEqual(look('Document Controller').slugs[0], 'admin');
+});
+
+test('who a job supports does not become the job', () => {
+  for (const title of ['Executive Assistant to VP of Sales', 'Executive Assistant to the Director of Marketing']) assert.strictEqual(look(title).slugs[0], 'admin', title);
+});
+
+test('ordinary titles with team names or level words are still clear', () => {
+  for (const [title, slug] of [['Software Engineer, Payments', 'software'], ['Senior Product Marketing Manager', 'marketing'], ['Lead Data Analyst (Growth)', 'data'],
+    ['Corporate Recruiter', 'hr'], ['Staff Accountant II', 'accounting'], ['Regional Sales Manager', 'sales']]) assert.strictEqual(look(title).clear, slug, title);
+});
+
 test('field names, part of a name and an empty box all still work', () => {
   assert.strictEqual(look('').items.length, 20);
   for (const f of C.MK.fields) assert.ok(C.searchFields(f.name).items.some(i => i.f.slug === f.slug), f.name);

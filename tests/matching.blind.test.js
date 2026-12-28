@@ -20,4 +20,5 @@ test('blind cases: at least 80% handled, with confident wrong answers counted se
     t.diagnostic(`${x.serious ? 'CONFIDENT WRONG' : 'miss'} [${x.c.id} ${x.c.kind}] "${x.c.title}" ${x.c.duties ? `(${x.c.duties}) ` : ''}got ${x.top.join(',') || 'nothing'}${x.clear ? ' (clear)' : ''}; wanted ${x.c.acceptable.join(',') || 'none'}`);
   }
   assert.ok(count(null, x => x.pass) >= 0.8 * rows.length, `only ${count(null, x => x.pass)} of ${rows.length}`);
+  assert.strictEqual(count(null, x => x.serious), 0, 'a confident wrong answer came back');
 });
