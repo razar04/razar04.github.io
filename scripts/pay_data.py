@@ -1,20 +1,33 @@
 """Pay by occupation, from the Bureau of Labor Statistics (Occupational Employment and Wage Statistics).
 
-National figures come from BLS's public data API, which needs no key. BLS publishes new figures once a
-year, in spring, so this is run by hand then, not by the twice-weekly refresh:
+BLS publishes new figures once a year, in spring, so both steps are run by hand then, not by the
+twice-weekly refresh.
+
+National figures come from BLS's public data API, which needs no key:
 
     python scripts/pay_data.py
 
-If any figure is missing or implausible nothing is written, and the page keeps the last good file.
+State figures come from BLS's state file, which refuses scripted downloads: save oesmNNst.zip from
+https://www.bls.gov/oes/tables.htm in a browser, then run
+
+    python scripts/pay_data.py --states path/to/oesm25st.zip
+
+Run the national step first; the two must be the same year. If a figure is implausible, or a state or a
+national figure is missing, nothing is written and the page keeps the last good files.
 """
 import datetime as dt
+import io
 import json
 import re
 import sys
 import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "market" / "data" / "pay.json"
+DATA = Path(__file__).resolve().parent.parent / "market" / "data"
+OUT = DATA / "pay.json"
+STATE_OUT = DATA / "pay"      # one small file per state, fetched when that state is chosen
 API = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
 AGENT = "job-market-dashboard/1.0"
 BATCH = 25          # the most series BLS takes in one request without a key (and 25 requests a day)
@@ -124,6 +137,114 @@ def build(found, today):
     }
 
 
+SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+CEILING = 239_200   # the state file writes "#" for a yearly wage of at least this
+
+
+def sheet_rows(path):
+    """The first sheet of BLS's state file (a spreadsheet inside a zip) as (year, rows of {column: text})."""
+    with zipfile.ZipFile(path) as outer:
+        inner = next((n for n in outer.namelist() if re.search(r"state_M\d{4}_dl\.xlsx$", n)), None)
+        if not inner:
+            raise ValueError("Not BLS's state file: no state_M....xlsx inside")
+        book = zipfile.ZipFile(io.BytesIO(outer.read(inner)))
+    shared = []
+    if "xl/sharedStrings.xml" in book.namelist():
+        shared = ["".join(t.text or "" for t in item.iter(SHEET + "t"))
+                  for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
+
+    def rows():
+        names = None
+        for _, element in ET.iterparse(book.open("xl/worksheets/sheet1.xml")):
+            if element.tag != SHEET + "row":
+                continue
+            cells = {}
+            for cell in element.findall(SHEET + "c"):
+                column = re.match(r"[A-Z]+", cell.get("r")).group()
+                if cell.get("t") == "inlineStr":
+                    cells[column] = "".join(t.text or "" for t in cell.iter(SHEET + "t"))
+                else:
+                    value = cell.findtext(SHEET + "v", "")
+                    cells[column] = shared[int(value)] if cell.get("t") == "s" else value
+            element.clear()
+            if names is None:
+                names = cells
+                continue
+            yield {name: cells.get(column, "") for column, name in names.items()}
+
+    return re.search(r"_M(\d{4})_", inner).group(1), rows()
+
+
+def build_states(rows, year, states, retrieved):
+    """{state: that state's file}. A job title BLS leaves out for a state is left out, not filled in. BLS marks a
+    withheld wage "*" and a withheld headcount "**"; anything else unreadable means the file is damaged."""
+    wanted = {*OCCUPATIONS, ALL}
+    found, problems = {state: {} for state in states}, []
+    for r in rows:
+        state, code = r["PRIM_STATE"].lower(), r["OCC_CODE"]
+        if r["AREA_TYPE"] != "2" or r["NAICS"] != "000000" or state not in found or code not in wanted:
+            continue
+        row = {}
+        for key, column in (("p25", "A_PCT25"), ("median", "A_MEDIAN"), ("p75", "A_PCT75")):
+            text = r[column].replace(",", "")
+            if text == "#":
+                row[key] = CEILING
+                row.setdefault("capped", []).append(key)
+            elif re.fullmatch(r"\d+(\.\d+)?", text):
+                row[key] = int(float(text))
+            elif text != "*":
+                problems.append(f"{state} {code}: unreadable wage {text!r}")
+        jobs = r["TOT_EMP"].replace(",", "")
+        if not jobs.isdigit() and jobs != "**":
+            problems.append(f"{state} {code}: unreadable headcount {jobs!r}")
+        if not all(key in row for key in ("p25", "median", "p75")):
+            continue
+        if not 15_000 <= row["p25"] <= row["median"] <= row["p75"] <= 400_000:
+            problems.append(f"{state} {code}: implausible {row}")
+        if jobs.isdigit():
+            row["jobs"] = int(jobs)
+        found[state][code] = row
+    for state, rows_ in found.items():
+        if ALL not in rows_:
+            problems.append(f"{state}: no figure for all jobs")
+        elif len(rows_) - 1 < 0.8 * len(OCCUPATIONS):
+            problems.append(f"{state}: only {len(rows_) - 1} of {len(OCCUPATIONS)} job titles")
+    if problems:
+        raise ValueError("State pay not written. " + "; ".join(problems[:6]))
+    return {state: {"year": year, "state": state, "retrieved": retrieved, "all": rows_.pop(ALL), "occupations": rows_}
+            for state, rows_ in found.items()}
+
+
+def check_losses(built, folder):
+    """Refuse if a state would lose job titles it has now: none for the same year, a few for a new one."""
+    lost = []
+    for state, data in built.items():
+        old = folder / f"{state}.json"
+        if old.exists():
+            have = json.loads(old.read_text(encoding="utf-8"))
+            missing = set(have["occupations"]) - set(data["occupations"])
+            if len(missing) > (0 if have["year"] == data["year"] else 5):
+                lost.append(f"{state} would lose {len(missing)}")
+    if lost:
+        raise ValueError("State pay not written. Job titles disappeared: " + ", ".join(lost[:6]))
+
+
+def states_from(path):
+    year, rows = sheet_rows(path)
+    national = json.loads(OUT.read_text(encoding="utf-8"))["year"]
+    if year != national:
+        raise ValueError(f"State pay not written: the file is for {year} and the national figures for {national}.")
+    states = json.loads((DATA / "app.json").read_text(encoding="utf-8"))["states"]
+    saved = dt.date.fromtimestamp(Path(path).stat().st_mtime).isoformat()      # when it was downloaded
+    built = build_states(rows, year, list(states), saved)
+    check_losses(built, STATE_OUT)
+    STATE_OUT.mkdir(exist_ok=True)
+    for state, data in built.items():
+        save(data, STATE_OUT / f"{state}.json")
+    counts = sorted(len(d["occupations"]) for d in built.values())
+    print(f"wrote {len(built)} state files, May {year}: {counts[0]} to {counts[-1]} of {len(OCCUPATIONS)} job titles each")
+
+
 def save(data, out=OUT):
     """Replace the file in one step, and never with an older year's figures."""
     if out.exists():
@@ -143,6 +264,14 @@ def fetch(ids):
 
 
 def main():
+    if sys.argv[1:2] == ["--states"] and len(sys.argv) == 3:
+        try:
+            states_from(sys.argv[2])
+        except ValueError as problem:
+            sys.exit(str(problem))
+        return
+    if sys.argv[1:]:
+        sys.exit("usage: pay_data.py [--states oesmNNst.zip]")
     ids = [series_id(code, measure) for code in [*OCCUPATIONS, ALL] for measure in MEASURES]
     found = {}
     for start in range(0, len(ids), BATCH):

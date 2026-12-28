@@ -122,15 +122,33 @@ function loadPay() {
   return payPending;
 }
 const payState = () => payData ? 'ready' : payFailed ? 'failed' : 'loading';
-/* the government job titles closest to a field, the one most people hold first */
-function payFor(slug) {
+/* one small file per state, fetched when that state is chosen */
+const statePay = {}, statePending = {}, stateFailed = new Set();
+function loadStatePay(code) {
+  if (!has(MK.states, code)) return Promise.resolve(false);
+  if (statePay[code]) return Promise.resolve(true);
+  stateFailed.delete(code);
+  if (!statePending[code]) statePending[code] = fetch(`data/pay/${code}.json`)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { statePay[code] = d; return true; })
+    .catch(() => { stateFailed.add(code); return false; })
+    .finally(() => { delete statePending[code]; });
+  return statePending[code];
+}
+const statePayState = code => statePay[code] ? 'ready' : stateFailed.has(code) ? 'failed' : 'loading';
+/* the government job titles closest to a field, the one most people hold first. With a state whose file has
+   arrived, each also carries that state's figures, or null where BLS publishes none. */
+function payFor(slug, code) {
   if (!payData || !has(payData.fields, slug)) return null;
   const { fields, occupations, all, notes, year, month, retrieved } = payData;
-  return { rows: fields[slug].map(code => occupations[code]).sort((a, b) => b.jobs - a.jobs), all, note: (notes || {})[slug] || '', year, month, retrieved };
+  const here = code && statePay[code] && statePay[code].year === year ? statePay[code] : null;
+  const rows = fields[slug].map(c => ({ ...occupations[c], local: here ? here.occupations[c] || null : null })).sort((a, b) => b.jobs - a.jobs);
+  return { rows, all: { ...all, local: here ? here.all : null }, place: here ? stateName(code) : '', placeRetrieved: here ? here.retrieved : '', note: (notes || {})[slug] || '', year, month, retrieved };
 }
 /* a yearly wage to the nearest thousand; "+" where BLS only says "at least this much" */
 const money = (row, key) => `$${Math.round(row[key] / 1000)}k${(row.capped || []).includes(key) ? '+' : ''}`;
-const headcount = v => v >= 1e6 ? `${(v / 1e6).toFixed(1)} million` : num(Math.round(v / 1000) * 1000);
+/* small state counts keep BLS's own rounding (to the nearest 10) */
+const headcount = v => v >= 1e6 ? `${(v / 1e6).toFixed(1)} million` : num(v >= 1e4 ? Math.round(v / 1000) * 1000 : v);
 /* a listing's age is counted from the visitor's day, so an old page never calls old roles new */
 const age = iso => Math.max(0, Math.round((new Date(today() + 'T12:00:00') - new Date(iso + 'T12:00:00')) / DAY));
 const ago = iso => { const d = age(iso); return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
@@ -553,5 +571,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, searchLinks, loadPay, payState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, searchLinks, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, counts, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };

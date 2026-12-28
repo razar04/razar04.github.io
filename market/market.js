@@ -454,24 +454,50 @@ function payLine(slug) {
 }
 /* what people in this kind of work earn now; BLS counts people in work, not offers in ads */
 function paySection(slug) {
-  const sec = h('section', { class: 'sec', id: 'pay' });
-  const row = (r, name, cls) => h('tr', { class: cls },
-    h('th', { scope: 'row' }, name, h('small', { text: `${C.headcount(r.jobs)} employed` })),
-    h('td', { text: C.money(r, 'median') }), h('td', { text: `${C.money(r, 'p25')}\u2013${C.money(r, 'p75')}` }));
+  const sec = h('section', { class: 'sec', id: 'pay' }), code = has(MK.states, state()) ? state() : '';
+  const where = h('select', { 'data-f': 'pay-state', 'aria-label': 'Show pay for', onchange: () => setState(where.value) },
+    h('option', { value: '', text: 'All US' }), Object.entries(MK.states).sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => h('option', { value, text })));
+  where.value = code;
+  /* in a state view each figure is that state's, with the US typical under it */
+  const row = (r, name, cls, place) => {
+    const x = place ? r.local : r;
+    return h('tr', { class: cls },
+      h('th', { scope: 'row' }, name, x && x.jobs ? h('small', { text: `${C.headcount(x.jobs)} employed` }) : null),
+      h('td', {}, x ? C.money(x, 'median') : '\u2013', place ? h('small', { text: `US ${C.money(r, 'median')}` }) : null),
+      h('td', { text: x ? `${C.money(x, 'p25')}\u2013${C.money(x, 'p75')}` : '\u2013' }));
+  };
+  const caption = d => {
+    const name = C.stateName(code);
+    return [d.place ? `A year in ${d.place}, ${d.month} ${d.year}.` : `A year, across the US, ${d.month} ${d.year}.`,
+      'Typical is the middle earner.',
+      d.place && d.rows.some(r => !r.local) ? `A dash means BLS publishes no ${d.place} figure.` : '',
+      code && !d.place ? (C.statePayState(code) === 'loading' ? `Loading ${name} figures\u2026` : `${name} figures aren\u2019t available.`) : '',
+      d.note,
+      'These are the closest government job titles, for people in work at every level of experience: not starting pay, and not pay offered in ads.'].filter(Boolean).join(' ');
+  };
   const draw = () => {
-    const d = C.payFor(slug);
+    const d = C.payFor(slug, code);
     const body = !d ? [h('p', { class: 'small', text: C.payState() === 'failed' ? 'Pay figures didn\u2019t load.' : 'Loading pay figures\u2026' })] : [
       h('table', { class: 'paytable' },
         h('thead', {}, h('tr', {}, ['Job title', 'Typical', 'Middle half'].map(text => h('th', { scope: 'col', text })))),
-        h('tbody', {}, d.rows.map(r => row(r, r.name)), row(d.all, 'All US jobs', 'all'))),
-      h('p', { class: 'small', text: [`A year, across the US, ${d.month} ${d.year}. Typical is the middle earner.`, d.note, 'These are the closest government job titles, for people in work at every level of experience: not starting pay, and not pay offered in ads.'].filter(Boolean).join(' ') }),
+        h('tbody', {}, d.rows.map(r => row(r, r.name, null, d.place)), row(d.all, d.place ? `All ${d.place} jobs` : 'All US jobs', 'all', d.place))),
+      h('p', { class: 'small', text: caption(d) }),
       h('p', { class: 'small' }, h('a', { href: 'https://www.bls.gov/oes/', target: '_blank', rel: 'noopener', 'data-f': 'pay-source', text: 'Bureau of Labor Statistics' }),
-        `, retrieved ${fullDate(d.retrieved)}. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.`)];
-    keepFocus(sec, () => sec.replaceChildren(...[h('h3', { text: 'What it pays' }), body, payLine(slug)].flat().filter(Boolean)));
+        d.place && d.placeRetrieved !== d.retrieved ? `, US figures retrieved ${fullDate(d.retrieved)} and ${d.place} figures ${fullDate(d.placeRetrieved)}` : `, retrieved ${fullDate(d.retrieved)}`,
+        `. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.`)];
+    keepFocus(sec, () => sec.replaceChildren(...[h('div', { class: 'pay-head' }, h('h3', { text: 'What it pays' }), where), body, payLine(slug)].flat().filter(Boolean)));
   };
   draw();
-  if (C.payState() !== 'ready') C.loadPay().then(() => sec.isConnected && draw());
+  const waiting = [C.payState() === 'ready' ? null : C.loadPay(), !code || C.statePayState(code) === 'ready' ? null : C.loadStatePay(code)].filter(Boolean);
+  if (waiting.length) Promise.all(waiting).then(() => sec.isConnected && draw());
   return sec;
+}
+/* the chosen state feeds the header, the opening, the suggestions and the pay table. They are redrawn in
+   place, so an open panel stays open. */
+function setState(code) {
+  st.set({ state: code });
+  if (ui.place === 'state') ui.place = 'all';
+  chrome(); drawOpening(); drawFour(); drawSide();
 }
 function drawSide() {
   const sel = ui.sel, f = mine(), v = C.verdict(sel, ui.kind), m = v.m, isAll = sel === 'all', own = !!f && sel === f;

@@ -377,6 +377,9 @@ details.tbl>div{max-height:240px;overflow:auto}
 .wider span{display:flex;column-gap:14px}
 .wider a{display:inline-block;color:var(--accent);font-weight:600;padding:6px 0}
 .pay{font-size:13.5px;color:var(--ink2);margin-top:10px}
+.pay-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.sec .pay-head h3{margin:0;flex:none}
+.pay-head select{min-width:0;min-height:36px;padding:0 8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--bg);font:inherit;font-size:13.5px}
 .paytable{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 .paytable th,.paytable td{text-align:right;vertical-align:top;padding:8px 0 8px 10px;border-top:1px solid var(--line)}
 .paytable tr>:first-child{text-align:left;padding-left:0}
