@@ -210,6 +210,11 @@ def select(records, slugs, today, known):
     return rows
 
 
+def recent(rows, today):
+    """Our own listings are collected twice a week, so by a later daily build some have passed KEEP_DAYS."""
+    return [r for r in rows if -1 <= (today - dt.date.fromisoformat(r[5])).days <= listings.KEEP_DAYS]
+
+
 def combine(own, added, today):
     """Our own listings plus the dataset's, newest first, and the summary the page reads."""
     full = {slug: sorted(own[slug] + added.get(slug, []), key=lambda r: r[5], reverse=True) for slug in own}
@@ -269,7 +274,7 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path, help="folder to keep the download in, and reuse it from")
     args = parser.parse_args(argv)
     today = dt.date.today()
-    own = {path.stem: json.loads(path.read_text(encoding="utf-8"))["rows"] for path in sorted((DATA / "listings").glob("*.json"))}
+    own = {path.stem: recent(json.loads(path.read_text(encoding="utf-8"))["rows"], today) for path in sorted((DATA / "listings").glob("*.json"))}
     app = json.loads((DATA / "app.json").read_text(encoding="utf-8"))
     known = {r[0].lower() for rows in own.values() for r in rows} | {c["name"].lower() for c in app["companies"]}
     recover(OUT)

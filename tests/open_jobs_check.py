@@ -76,6 +76,10 @@ with tempfile.TemporaryDirectory() as folder:
         Path.rename = real
     assert json.loads((out / "index.json").read_text(encoding="utf-8"))["jobs"] == 4
 
+# our own listings can be days older than the build: those past the limit are left out, or the site would not publish
+aged = [["Co", f"Job {n}", "", [], 0, (today - dt.timedelta(days=n)).isoformat(), 2, "https://example.com/x"] for n in (-1, 0, 60, 61, 64)]
+assert [r[1] for r in o.recent(aged, today)] == ["Job -1", "Job 0", "Job 60"]
+
 # which bytes to fetch, from a parsed index: {4: row groups}, each {1: chunks}, each {3: column}
 chunk = lambda name, start, size, words=None: {3: {3: [name.encode()], 7: size, 9: start, **({11: words} if words else {})}}
 meta = {4: [{1: [chunk("title", 100, 50, words=60), chunk("description", 1_000_000, 500), chunk("url", 2_000_000, 40)]}]}
