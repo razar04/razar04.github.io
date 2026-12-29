@@ -244,7 +244,7 @@ details.tbl>div{max-height:240px;overflow:auto}
 .roles .also details a{margin-right:12px}
 .roles b{display:block;font-size:14px;font-weight:600;line-height:1.35}
 .roles span{font-size:12.5px;color:var(--muted)}
-.more{min-height:36px;font-size:13.5px;font-weight:700;color:var(--accent)}
+.more{display:block;min-height:36px;font-size:13.5px;font-weight:700;color:var(--accent);text-align:left}
 .empty{font-size:14px;color:var(--ink2);padding:12px;border-radius:12px;background:var(--bg);margin-top:10px}
 .stage{width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface);padding:0 10px;font-weight:600;font-size:14px}
 .todo li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line)}
@@ -253,7 +253,8 @@ details.tbl>div{max-height:240px;overflow:auto}
 .todo b{display:block;font-size:14.5px;font-weight:700;line-height:1.35}
 .todo p{font-size:13.5px;color:var(--ink2);margin-top:2px}
 .todo small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
-.todo .link{font-size:13px;font-weight:700;color:var(--accent);min-height:30px}
+.todo .link{font-size:13px;font-weight:700;color:var(--accent);min-height:36px;text-align:left}
+.todo .acts{display:flex;flex-wrap:wrap;column-gap:16px}
 .todo li.is-done b{text-decoration:line-through;color:var(--muted)}
 .wide{width:100%;min-height:46px;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;margin-top:14px}
 .ov-deep .d-body{padding-top:4px}
@@ -323,7 +324,6 @@ details.tbl>div{max-height:240px;overflow:auto}
 .app .board,.app .four{scroll-margin-top:80px}
 .app .board:first-child{margin-top:20px}
 .app .four{margin-top:20px}
-.board .fair{font-size:13.5px;color:var(--ink2);margin-top:4px}
 .side .q{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:4px}
 .side h2.long{font-size:22px}
 
@@ -433,6 +433,23 @@ details.tbl .d-scroll{max-height:none}
 }
 @media(max-width:380px){
   .brand{font-size:13.5px}
+}
+/* the way to the jobs, and the figures kept one tap away */
+.jobs-go{max-width:470px}
+.jobs-go .wide{margin-top:18px;font-size:16px}
+.jobs-go .more{display:block;margin-top:4px}
+.figs{margin-top:6px}
+.figs>summary{cursor:pointer;padding:12px 2px;font-weight:700;font-size:14.5px;color:var(--accent)}
+.figs .answers{margin:12px 0}
+.figs .small a,.foot a{color:var(--accent)}
+.sec-head{padding:18px 20px 0}
+.sec-head .d-head{margin:0}
+.sec-head+.sec{border-top:0;padding-top:8px}
+.filters{display:flex;gap:8px;margin-top:8px}
+.filters select{flex:1;min-width:0;min-height:40px;padding:0 8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:16px}
+@media(max-width:640px){
+  .sec-head{padding:16px 16px 0}
+  .dots-key{display:none}
 }
 /* searching the open roles */
 .find{display:block;width:100%;min-height:42px;margin-top:8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);padding:0 12px;font-size:16px}

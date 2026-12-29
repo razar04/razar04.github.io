@@ -8,9 +8,11 @@ const LEVEL = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 
 const keyOf = (company, title) => company + '|' + title.toLowerCase();
 
 /* what the filter means, written out again here so the test doesn't lean on the code it checks */
-function passes([, , , states, remote, date, level], { days, place, state, level: wanted }, today) {
-  return Math.round((Date.parse(today) - Date.parse(date)) / DAY) <= days && LEVEL[wanted](level)
-    && (place === 'all' || (place === 'state' ? states.includes(state) : remote === 1));
+const FROM_HOME = /work\s*-?\s*(at|from)\s*-?\s*home|home[\s-]*(based|teleworker)|telecommut|telework|\bvirtual\b/i;
+function passes([, , loc, states, remote, date, level], { days, place, state, level: wanted }, today) {
+  const atHome = (states.length || /united states|\busa?\b/i.test(loc)) && loc.split(/[|;\u2022]| \/ /).some(p => FROM_HOME.test(p) && !/hybrid/i.test(p));
+  const where = { all: true, state: states.includes(state) && states.length < 5, wide: states.includes(state) && states.length >= 5, remote: remote === 1 || Boolean(atHome) }[place];
+  return Math.round((Date.parse(today) - Date.parse(date)) / DAY) <= days && LEVEL[wanted](level) && where;
 }
 
 function check(C, slug, raw, filter, today) {
@@ -43,7 +45,7 @@ test('real listings: every filter, field and state shows only matching ads', asy
     const raw = read(`data/listings/${slug}.json`).rows;
     for (const days of [14, 30, 60]) for (const level of Object.keys(LEVEL)) {
       for (const place of ['all', 'remote']) rolesChecked += check(C, slug, raw, { days, place, state: '', level }, today);
-      for (const state of Object.keys(MK.states)) rolesChecked += check(C, slug, raw, { days, place: 'state', state, level }, today);
+      for (const state of Object.keys(MK.states)) for (const place of ['state', 'wide']) rolesChecked += check(C, slug, raw, { days, place, state, level }, today);
     }
   }
   assert.ok(rolesChecked > 1000, `only ${rolesChecked} roles checked, so the test proves nothing`);
@@ -67,6 +69,48 @@ test('same title in two places: each filter gets its own ad, date and link', asy
   assert.deepStrictEqual(only({ place: 'state', state: 'ny' })[0].others, []);
   assert.deepStrictEqual(only({ place: 'state', state: 'tx' }), [], 'an ad older than the window must not count');
   assert.deepStrictEqual(only({ days: 14, place: 'state', state: 'ca' }), []);
+});
+
+const ad = (title, loc, states, remote = 0, date = '2026-12-27', level = 2) => ['Acme', title, loc, states, remote, date, level, `https://example.com/${encodeURIComponent(title)}`];
+
+test('a state list leaves out ads naming many states, which stay reachable on their own', async () => {
+  const rows = [ad('Local', 'Newark, NJ', ['nj']), ad('Four', 'NJ, NY, PA, DE', ['de', 'nj', 'ny', 'pa']), ad('Five', 'NJ, NY, PA, DE, CT', ['ct', 'de', 'nj', 'ny', 'pa'])];
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  const titles = place => C.openings('data', { place, state: 'nj' }).map(r => r.title).sort();
+  assert.deepStrictEqual(titles('state'), ['Four', 'Local']);
+  assert.deepStrictEqual(titles('wide'), ['Five']);
+  assert.deepStrictEqual(titles('remote'), [], 'many offices is not remote');
+  assert.strictEqual(C.openings('data').length, 3);
+});
+
+test('work-from-home wording counts as remote; a head office, hybrid or an unnamed country does not', async () => {
+  const yes = ['Work\u00a0at Home, Kansas, United States', 'Work At Home-New Jersey', 'New Jersey - Home Teleworkers', 'US Telecommuter', 'Home-based - Houston (US)', 'Virtual, Virginia, United States of America', 'WI Work From Home | Mequon, WI'];
+  const no = ['Home Office, Lone Tree, CO, United States', '(USA) Bentonville Home Office', 'Hybrid Work From Home, Austin, TX', 'Virtual Reality Lab, Austin, TX', 'Work From Home'];
+  const rows = [...yes, ...no].map(loc => ad(loc, loc, loc === 'Work From Home' || loc === 'US Telecommuter' ? [] : ['tx']));
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), [...yes].sort());
+});
+
+test('every checklist step that opens the job list states the number that opens', async () => {
+  const { MK, C } = load();
+  let steps = 0;
+  for (const slug of C.SLUGS) {
+    await C.loadRoles(slug);
+    for (const state of ['', ...Object.keys(MK.states)]) for (const [stage] of C.STAGES) for (const a of C.actions(slug, { state, stage })) {
+      for (const { label, want, board } of a.go || []) {
+        if (board) continue;
+        const opens = C.search(C.openings(slug, { ...want, state }), want.find || '').length;
+        const where = `${slug} ${state || 'US'} ${a.id} "${label}"`;
+        if (!want.find) assert.ok(opens > 0, `${where} opens an empty list`);
+        const said = a.title.match(/[\d,]+(?= (newest|early-career) role| role)/);
+        if (said && label === 'See them') assert.strictEqual(+said[0].replace(/,/g, ''), opens, where);
+        steps++;
+      }
+    }
+  }
+  assert.ok(steps > 1000, `only ${steps} steps checked`);
 });
 
 test('a long list of places is shortened on screen, with what matched shown first', () => {

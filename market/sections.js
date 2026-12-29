@@ -190,35 +190,46 @@ const ai = { id: 'ai', title: 'AI and remote work', short: 'AI', render() {
     src(`Indeed Hiring Lab AI and remote trackers, through ${date(A.date)}`, 'https://github.com/hiring-lab')];
 } };
 
-const method = { id: 'method', title: 'How we measure, and what we can\u2019t', short: 'Method', render() {
-  const o = MK.openings, items = (cls, list) => h('ul', { class: 'd-list ' + cls }, list.map(text => h('li', { text })));
+const method = { id: 'method', title: 'About the data', short: 'About the data', render() {
+  const o = MK.openings, full = C.full(), now = season(), items = (cls, list) => h('ul', { class: 'd-list ' + cls }, list.map(text => h('li', { text })));
   const link = (text, url) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noopener', text }));
-  return [title('How the numbers are built'), items('', [
+  return [title('The job list'), items('', [
+      full ? `${num(full.employers)} employers, list built ${date(full.built)}: ${full.own_employers} read from their own job boards, the rest from Stapply\u2019s open dataset of company hiring sites.`
+        : `${o.answered} mostly tech employers, read ${date(o.fetched.slice(0, 10))}. We sorted ${num(o.us_roles - o.unmatched)} of ${num(o.us_roles)} US roles into the 20 fields.`,
+      'A sample of the market, not all of it. Search local employers and the big job sites too.',
+      `Fields and levels are read from the job title, so some ads are missed or misfiled.${full ? ' In sales, service, operations and logistics, titles that usually mean store, restaurant or driving work are left out, so a few office jobs with those words are missing too.' : ''}`,
+      'A state list holds ads that name the state among fewer than 5 states. Ads naming 5 or more are listed apart, since most are national or cover many offices.',
+      'Remote means the ad says remote or work from home. Hybrid does not count.',
+      'Ads with the same title at the same employer are shown as one role. A reposted job can still look new, and links aren\u2019t checked one by one.',
+    ]),
+    h('p', {}, h('a', { href: '#employers', text: 'See the employers we read directly' })),
+    title('The trend figures'), items('', [
       'New ads are those posted in the past 7 days. All ads includes older ones still listed.',
       'Every field figure is an 8-week average, which softens, but does not remove, the effect of one unusual week.',
       'Up or down is the sign of the rounded figure. A headline states it only when it holds with and without holiday weeks. No threshold sorts changes into rising or falling.',
       'Indeed adjusts for the usual seasonal pattern, but holidays can still move a reading. New ads dipped in the weeks after Thanksgiving, Christmas and Labor Day in every year from 2021 to 2025.',
+      `Before that adjustment, new ads across all jobs usually run ${againstAverage(now.pct[now.now])} in ${now.nowName}.`,
       'Indeed revises past values, so a figure can shift a little from one update to the next.',
-      'Pay comes from the Bureau of Labor Statistics\u2019 yearly survey of employers, matched to each field by the closest government job titles. Choose your state to see its figures beside the national ones. City pay can differ from the state\u2019s.',
+      'In the comparison list, higher means faster growth in ads, not more ads. It does not mean a better move for you.',
+    ]),
+    title('Pay'), items('', [
+      'From the Bureau of Labor Statistics\u2019 yearly survey of employers, matched to each field by the closest government job titles. City pay can differ from the state\u2019s.',
+      'It covers people in work at every level of experience: not starting pay, and not pay offered in ads.',
     ]),
     title('What changed from the earlier dashboard'),
     h('p', { text: 'The earlier dashboard compared all job ads in the latest week with the same week a year before. This page counts new ads, which show what employers are posting now, and averages 8 weeks. So a field\u2019s figure can differ from what you saw before, and some change direction. The \u201cAll ads\u201d switch on the comparison list is closest to the old measure.' }),
     title('What this cannot tell you'), items('', [
       'Job ads are not hires, and not every ad is a real vacancy.',
       'No figure here is your personal chance of getting a job.',
-      C.full()
-        ? `Open roles come from ${num(C.full().employers)} employers: ${o.answered} mostly tech employers whose job boards we read, and the rest from Stapply\u2019s open dataset of company hiring sites. We sort by job title, so some are missed or misfiled. In sales, service, operations and logistics, titles that usually mean store, restaurant or driving work are left out, so a few office jobs with those words are missing too. Links aren\u2019t checked one by one.`
-        : `Open roles come from ${o.answered} mostly tech employers. We sorted ${num(o.us_roles - o.unmatched)} of ${num(o.us_roles)} US roles into the 20 fields by title, so some are missed or misfiled.`,
-      C.full() ? 'Ads with the same title at the same employer are shown as one role. A reposted job can still look new.'
-        : `${plural(o.duplicates_removed, 'repeat listing')} (same employer, title and place) counted once. A reposted job can still look new.`,
       'The 20 fields cover office work only. Medical, legal, teaching, trades, retail and similar jobs are left out. National, state and layoff totals still include every kind of job.',
       'National field trends are not your local field trend.',
       'The suggestions are general, not career advice for your situation.',
     ]),
+    title('Your choices'), h('p', { text: 'Your field, state and ticks are saved only on this device.' }),
     title('Sources'), h('ul', { class: 'd-list' }, link('Indeed Hiring Lab (CC BY 4.0)', 'https://github.com/hiring-lab/job_postings_tracker'), link('FRED: Bureau of Labor Statistics and Department of Labor data', 'https://fred.stlouisfed.org'),
       link('Bureau of Labor Statistics: pay by job title', 'https://www.bls.gov/oes/'),
       link('Challenger, Gray & Christmas', MK.layoffs.url), link(MK.reports.true_unemployment.source, MK.reports.true_unemployment.url), link(MK.reports.applications.source, MK.reports.applications.url), link(MK.reports.tech_layoffs.source, MK.reports.tech_layoffs.url)),
-    title('Freshness'), h('p', { text: `Indeed data through ${date(MK.meta.through, { month: 'long', day: 'numeric', year: 'numeric' })}. Page data built ${date(MK.meta.built.slice(0, 10))}. Unemployment reports and layoffs are updated by hand, so check their dates.` }),
+    title('Freshness'), h('p', { text: `Indeed\u2019s trend figures run to ${date(MK.meta.through, { month: 'long', day: 'numeric', year: 'numeric' })}; Indeed publishes them some days or weeks behind. The page data was built ${date(MK.meta.built.slice(0, 10))}${full ? ` and the job list ${date(full.built)}, so the jobs are newer than the trend` : ''}. Unemployment reports and layoffs are updated by hand, so check their dates.` }),
     title('Checks passed on this build'), items('ok', MK.checks),
     h('p', {}, h('a', { href: 'https://github.com/razar04/razar04.github.io/blob/main/scripts/update_data.py', target: '_blank', rel: 'noopener', text: 'Read the code' }), '. Built with Claude.')];
 } };
