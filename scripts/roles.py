@@ -24,7 +24,7 @@ RANK_WORDS = set("senior junior associate assistant group principal lead staff g
 
 # "Director of Product Engineering" leads engineering: after "director of product" these words name other work
 HEADS = re.compile(r"^(director|director of|head of|vp|vp of) product$")
-OTHER_WORK = set("engineering development analytics analysis science design quality safety security support operations marketing".split())
+OTHER_WORK = set("engineering development analytics analysis science design quality safety security support operations marketing finance counsel legal compliance sales communications partnerships aligned".split())
 
 
 def holds(text, phrase):

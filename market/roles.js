@@ -21,7 +21,7 @@ const TURNED = /^(manager|analyst|coordinator|director(?! of)) /;
 const RANK_WORDS = new Set('senior junior associate assistant group principal lead staff global regional national area district deputy interim executive managing general technical vp avp i ii iii intern trainee'.split(' '));
 /* "Director of Product Engineering" leads engineering: after "director of product" these words name other work */
 const HEADS = /^(director|director of|head of|vp|vp of) product$/;
-const OTHER_WORK = new Set('engineering development analytics analysis science design quality safety security support operations marketing'.split(' '));
+const OTHER_WORK = new Set('engineering development analytics analysis science design quality safety security support operations marketing finance counsel legal compliance sales communications partnerships aligned'.split(' '));
 function holds(text, phrase) {
   const turned = TURNED.test(phrase), head = HEADS.test(phrase);
   if (!turned && !head) return within(text, phrase);

@@ -62,7 +62,14 @@
 ["Director, Product Development (Food)", []],
 ["Assistant to the Chief of Staff", []],
 ["Product Operations Manager", ["product-operations"]],
-["Product Strategy Manager", ["product-manager"]]
+["Product Strategy Manager", ["product-manager"]],
+["Sr. Director, Product Aligned Security", []],
+["Director, Product Finance", []],
+["Director, Product Counsel", []],
+["Head of Product Partnerships", []],
+["Senior Director of Product Communications", []],
+["Director Product Line Management", ["product-manager"]],
+["Director of Product, Identity & Fraud", ["product-manager"]]
 ],
 "queries": [
 ["Product Manager", "product-manager", null],
