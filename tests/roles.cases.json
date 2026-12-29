@@ -100,7 +100,16 @@
 ["Senior Manager, Marketing Analytics", []],
 ["Manager, Operations", ["operations-manager"]],
 ["Senior Manager, Operations Finance", []],
-["Manager, Operations Strategy", ["strategy-operations"]]
+["Manager, Operations Strategy", ["strategy-operations"]],
+["Manager, Operations FP&A", ["fpa"]],
+["Manager, Product Engineering & Management", []],
+["Growth Marketing Intern", []],
+["Growth Marketing Strategist", []],
+["Growth Marketing Specialist", ["marketing-specialist"]],
+["Growth Marketing Associate, Lead Generation", ["marketing-specialist"]],
+["Growth Marketing Lead", ["marketing-manager"]],
+["Director, Growth Marketing", ["marketing-manager"]],
+["Senior Manager, Paid Media & Growth Marketing", ["marketing-manager"]]
 ],
 "queries": [
 ["Product Manager", "product-manager", null],

@@ -93,7 +93,7 @@
 {"id": "product-marketing", "name": "Product Marketing", "search": "product marketing manager", "field": "marketing", "pay": ["11-2021", "13-1161"], "related": ["marketing-manager", "product-manager", "marketing-specialist"],
  "titles": ["product marketing"]},
 {"id": "marketing-manager", "name": "Marketing Manager", "field": "marketing", "pay": ["11-2021", "13-1161"], "related": ["product-marketing", "marketing-specialist", "marketing-operations", "communications"],
- "titles": ["marketing manager", "manager marketing", "marketing director", "director of marketing", "brand manager", "growth marketing"],
+ "titles": ["marketing manager", "manager marketing", "marketing director", "director of marketing", "brand manager", "growth marketing"], "managersOnly": ["growth marketing"],
  "not": ["product marketing"]},
 {"id": "marketing-specialist", "name": "Marketing Specialist", "field": "marketing", "pay": ["13-1161"], "related": ["marketing-manager", "product-marketing", "communications", "data-analyst"],
  "titles": ["marketing specialist", "marketing coordinator", "marketing associate", "marketing analyst"],

@@ -25,9 +25,9 @@ RANK_WORDS = set("senior junior associate assistant group principal lead staff g
 # "Director of Product Software Engineering" and "Manager, Product Software Engineering" lead engineering: see market/roles.js
 HEADS = re.compile(r"^(?:director|director of|head of|vp|vp of|manager) (product|marketing|operations)$")
 OTHER_WORK = {
-    "product": set("engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned".split()),
-    "marketing": set("operations analytics analysis science technology engineering finance accounting".split()),
-    "operations": set("strategy analytics science engineering finance accounting".split()),
+    "product": set("engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned fp&a".split()),
+    "marketing": set("operations analytics analysis science technology engineering finance accounting fp&a".split()),
+    "operations": set("strategy analytics science engineering finance accounting fp&a".split()),
 }
 SEPARATOR = re.compile(r"[,;:()\[\]|\u2013\u2014]| -|- ")
 
@@ -38,8 +38,12 @@ def marked(title):
     return " " + " , ".join(part for part in parts if part) + " "
 
 
+# a phrase in a role's managersOnly list counts for a job only when the title says someone leads
+LEADS = re.compile(r" (manager|director|head|chief|president|vp|svp|evp|avp|lead(?! gen)) ")
+
+
 def other_work(tail, of):
-    if of == "product" and tail[1:3] == ["&", "management"]:
+    if of == "product" and tail[:3] == ["development", "&", "management"]:
         return False
     if tail[:1] != ["&"]:
         return any(w in OTHER_WORK[of] for w in tail[:2])
@@ -77,4 +81,4 @@ def matches(title):
         return []
     parts = marked(title)
     return [r["id"] for r in ROLES
-            if any(holds(text, p, parts) for p in r["titles"]) and not any(f" {x} " in text for x in r.get("not", ()))]
+            if any(holds(text, p, parts) and (p not in r.get("managersOnly", ()) or LEADS.search(text)) for p in r["titles"]) and not any(f" {x} " in text for x in r.get("not", ()))]

@@ -27,15 +27,15 @@ const RANK_WORDS = new Set('senior junior associate assistant group principal le
 const HEADS = /^(?:director|director of|head of|vp|vp of|manager) (product|marketing|operations)$/;
 const words = text => new Set(text.split(' '));
 const OTHER_WORK = {
-  product: words('engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned'),
-  marketing: words('operations analytics analysis science technology engineering finance accounting'),
-  operations: words('strategy analytics science engineering finance accounting'),
+  product: words('engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned fp&a'),
+  marketing: words('operations analytics analysis science technology engineering finance accounting fp&a'),
+  operations: words('strategy analytics science engineering finance accounting fp&a'),
 };
 const SEPARATOR = /[,;:()\[\]|\u2013\u2014]| -|- /;
 /* the title with a comma wherever its punctuation starts a new part */
 const marked = title => ` ${String(title).toLowerCase().replace(/(product|marketing|operations)-/g, '$1, ').split(SEPARATOR).map(part => norm(part).trim()).filter(Boolean).join(' , ')} `;
 function otherWork(tail, of) {
-  if (of === 'product' && tail[1] === '&' && tail[2] === 'management') return false;
+  if (of === 'product' && tail.slice(0, 3).join(' ') === 'development & management') return false;
   if (tail[0] !== '&') return tail.slice(0, 2).some(w => OTHER_WORK[of].has(w));
   return of === 'product' && tail.slice(2, 5).some(w => OTHER_WORK[of].has(w));
 }
@@ -52,11 +52,14 @@ function holds(text, phrase, parts) {
   return false;
 }
 /* the longest of the role's phrases found in the title; '' when none is, or when a phrase rules the title out */
-function phraseIn(role, text, parts) {
+/* a phrase in a role's managersOnly list counts for a job only when the title says someone leads */
+const LEADS = / (manager|director|head|chief|president|vp|svp|evp|avp|lead(?! gen)) /;
+function phraseIn(role, text, parts, isJob) {
   if ((role.not || []).some(x => within(text, x)) || never.some(x => within(text, x))) return '';
-  return role.titles.reduce((best, p) => (p.length > best.length && holds(text, p, parts) ? p : best), '');
+  return role.titles.reduce((best, p) => (p.length > best.length && holds(text, p, parts)
+    && !(isJob && (role.managersOnly || []).includes(p) && !LEADS.test(text)) ? p : best), '');
 }
-const belongs = (id, title) => !!by[id] && !!phraseIn(by[id], norm(title), marked(title));
+const belongs = (id, title) => !!by[id] && !!phraseIn(by[id], norm(title), marked(title), true);
 
 /* the roles someone may mean, best first. exact: their words hold one of the role's titles. */
 function find(query) {
