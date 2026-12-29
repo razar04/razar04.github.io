@@ -165,18 +165,22 @@ const age = iso => {
   return ages.get(key);
 };
 const ago = iso => { const d = age(iso); return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
-/* Remote means fully remote: what the collector marked, or work-from-home wording on a US ad. Hybrid and
-   "remote-friendly" don't count unless the location also says remote. "Home Office" is a head office, not this. */
+/* Remote means fully remote: what the collector marked, or work-from-home wording on a US ad. A title that says
+   hybrid settles it; "remote-friendly" and a hybrid location don't count unless remote is offered too. "Home
+   Office" is a head office, not work from home. */
 const AT_HOME = /work[\s-]*(?:at|from)[\s-]*home|\bhome[\s-]*(?:based|tele\w+)|telecommut|\btele[\s-]*work|\bvirtual\b(?![\s-]*reality)/i;
 const HOME_TITLE = /work(?:ing)?[\s-]*(?:at|from)[\s-]*home/i;   /* in a title only the whole phrase: "virtual" or "home-based" can name the work */
 const HYBRID_TITLE = /(?:^|[(\[|,\/\u2013\u2014-])\s*hybrid\s*(?:$|[()\]|,\/\u2013\u2014-])/i;   /* "(Hybrid)", not "Hybrid Cloud Engineer" */
+/* the place names work from home without calling that same arrangement hybrid */
+const homeAlone = loc => loc.split(PLACE_BREAK).some(p => AT_HOME.test(p) && !/hybrid/i.test(p));
 function remoteness(title, loc, states, flag) {
+  if (HYBRID_TITLE.test(title) && !/\bremote\b/i.test(title)) return flag === 1 ? 0 : flag;
   const us = states.length > 0 || /\b(?:us|usa|united states)\b/i.test(loc);
-  if (us && (loc.split(PLACE_BREAK).some(p => AT_HOME.test(p) && !/hybrid/i.test(p)) || (HOME_TITLE.test(title) && !/hybrid/i.test(`${title} ${loc}`)))) return 1;
+  if (us && (homeAlone(loc) || (HOME_TITLE.test(title) && !/hybrid/i.test(`${title} ${loc}`)))) return 1;
   if (flag !== 1) return flag;
-  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid/gi, '');   /* "Hybrid Remote" is one ATS's word for hybrid */
-  const hybrid = said !== loc || /hybrid/i.test(loc) || HYBRID_TITLE.test(title);
-  return hybrid && !/\bremote\b/i.test(said) && !AT_HOME.test(said) ? 0 : flag;
+  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid|hybrid\s*\([^)]*\)/gi, '');   /* "Hybrid Remote" is one ATS's word for hybrid */
+  const hybrid = said !== loc || /hybrid/i.test(loc);
+  return hybrid && !/\bremote\b/i.test(said) && !homeAlone(loc) ? 0 : flag;
 }
 const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote: remoteness(title, loc, states, remote), date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
 const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };

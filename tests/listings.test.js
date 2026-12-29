@@ -12,9 +12,11 @@ const FROM_HOME = /work\s*-?\s*(at|from)\s*-?\s*home|home[\s-]*(based|teleworker
 function passes([, title, loc, states, remote, date, level], { days, place, state, level: wanted }, today) {
   const us = states.length || /united states|\busa?\b/i.test(loc);
   const atHome = us && (loc.split(/[|;\u2022]| \/ /).some(p => FROM_HOME.test(p) && !/hybrid/i.test(p)) || (/work(ing)?[\s-]*(at|from)[\s-]*home/i.test(title) && !/hybrid/i.test(title + loc)));
-  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid/gi, '');
-  const hybrid = said !== loc || /hybrid/i.test(loc) || /(^|[([|,\/\u2013\u2014-])\s*hybrid\s*($|[()\]|,\/\u2013\u2014-])/i.test(title);
-  const isRemote = Boolean(atHome) || (remote === 1 && !(hybrid && !/\bremote\b/i.test(said) && !FROM_HOME.test(said)));
+  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid|hybrid\s*\([^)]*\)/gi, '');
+  const hybrid = said !== loc || /hybrid/i.test(loc);
+  const titled = /(^|[([|,\/\u2013\u2014-])\s*hybrid\s*($|[()\]|,\/\u2013\u2014-])/i.test(title) && !/\bremote\b/i.test(title);
+  const homeAlone = loc.split(/[|;\u2022]| \/ /).some(p => FROM_HOME.test(p) && !/hybrid/i.test(p));
+  const isRemote = !titled && (Boolean(atHome) || (remote === 1 && !(hybrid && !/\bremote\b/i.test(said) && !homeAlone)));
   const where = { all: true, state: states.includes(state) && states.length < 5, wide: states.includes(state) && states.length >= 5, remote: isRemote }[place];
   return Math.round((Date.parse(today) - Date.parse(date)) / DAY) <= days && LEVEL[wanted](level) && where;
 }
@@ -97,16 +99,16 @@ test('work-from-home wording counts as remote; a head office, hybrid or an unnam
   assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), [...yes].sort());
 });
 
-test('hybrid and remote-friendly ads are not remote unless the place also says remote; a title can say work from home', async () => {
+test('hybrid and remote-friendly ads are not remote unless remote is offered too; a title can say work from home', async () => {
   const flagged = (title, loc) => ['Acme', title, loc, ['co'], 1, '2026-12-27', 2, `https://example.com/${encodeURIComponent(title + loc)}`];
   const rows = [
-    flagged('A', 'Hybrid - Denver'), flagged('A2', 'Hybrid Remote , Denver, CO'), flagged('B', 'Denver, CO (Hybrid)'), flagged('C', 'Remote-Friendly, Denver, CO'), flagged('D (Hybrid)', 'Denver, CO'),
-    flagged('E', 'Hybrid - Denver | Remote - US'), flagged('F', 'Hybrid/Remote, CO'), flagged('G Hybrid Cloud Engineer', 'Denver, CO'), flagged('H - Hybrid', 'Remote - CO'),
+    flagged('A', 'Hybrid - Denver'), flagged('A2', 'Hybrid Remote , Denver, CO'), flagged('A3', 'Work from Home - Hybrid - Ohio'), flagged('A4', 'Hybrid (Office/Remote), Houston, TX'), flagged('B', 'Denver, CO (Hybrid)'), flagged('C', 'Remote-Friendly, Denver, CO'), flagged('D (Hybrid)', 'Denver, CO'),
+    flagged('E', 'Hybrid - Denver | Remote - US'), flagged('F', 'Hybrid/Remote, CO'), flagged('G Hybrid Cloud Engineer', 'Denver, CO'), flagged('H - Hybrid', 'Remote - CO'), flagged('I (Hybrid or Remote)', 'Remote - CO'),
     ad('Work From Home Sales', 'Denver, CO', ['co']), ad('Work From Home - Hybrid', 'Denver, CO', ['co']), ad('Virtual Assistant', 'Denver, CO', ['co']),
   ];
   const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
   await C.loadRoles('data');
-  assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), ['E', 'F', 'G Hybrid Cloud Engineer', 'H - Hybrid', 'Work From Home Sales']);
+  assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), ['E', 'F', 'G Hybrid Cloud Engineer', 'I (Hybrid or Remote)', 'Work From Home Sales']);
 });
 
 test('"none in your state" never hides an ad that lists the state among many', async () => {
