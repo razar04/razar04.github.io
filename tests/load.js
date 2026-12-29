@@ -12,9 +12,11 @@ function load({ listings, today, full } = {}) {
     : { ok: true, json: async () => (url.startsWith('data/all/') ? full[url] : listings ? listings(url) : read(url)) });
   require(path.join(MARKET, 'claims.js'));
   require(path.join(MARKET, 'match.js'));
+  require(path.join(MARKET, 'roles.js'));
   require(path.join(MARKET, 'core.js'));
   const MK = read('data/app.json');
-  return { MK, read, C: window.createCore(MK, { today: today || MK.openings.fetched.slice(0, 10) }) };
+  const roles = read('roles.json');
+  return { MK, read, ROLES: window.createRoles(roles), C: window.createCore(MK, { today: today || MK.openings.fetched.slice(0, 10), roles }) };
 }
 
 module.exports = { load, MARKET };

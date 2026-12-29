@@ -351,8 +351,8 @@ details.tbl>div{max-height:240px;overflow:auto}
 .wider a{display:inline-block;color:var(--accent);font-weight:600;padding:6px 0}
 .pay{font-size:13.5px;color:var(--ink2);margin-top:10px}
 .pick-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
-.sec .pick-head h3{margin:0;flex:none}
-.pick-head select{min-width:0;min-height:36px;padding:0 8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--bg);font:inherit;font-size:13.5px}
+.sec .pick-head h3{margin:0;min-width:0}
+.pick-head select{flex:none;max-width:55%;min-height:36px;padding:0 8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--bg);font:inherit;font-size:13.5px}
 .paytable{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 .paytable th,.paytable td{text-align:right;vertical-align:top;padding:8px 0 8px 10px;border-top:1px solid var(--line)}
 .paytable tr>:first-child{text-align:left;padding-left:0}
@@ -444,3 +444,9 @@ details.tbl .d-scroll{max-height:none}
 .picks .chip[aria-pressed=true] b{color:inherit}
 /* searching the open roles */
 .find{display:block;width:100%;min-height:42px;margin-top:8px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);padding:0 12px;font-size:16px}
+/* a job role sits on top of a broad field: say so wherever the field's figures are shown */
+.broad{font-size:13px;color:var(--ink2);margin-top:8px}
+.sec>.broad:first-child{margin:0 0 6px}
+.pk-label{font-size:12px;font-weight:600;color:var(--muted);padding:6px 12px 2px}
+.posted{font-size:13.5px;color:var(--ink2);margin:6px 0 2px}
+.roles .stated{display:block;font-weight:600;color:var(--ink2)}

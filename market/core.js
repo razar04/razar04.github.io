@@ -6,7 +6,7 @@
      - A direction is stated only when it holds with and without holiday weeks. The wording lives in claims.js. */
 window.createCore = (MK, opts) => {   /* opts.today fixes the date, for tests */
 'use strict';
-const WIN = 8, DAY = 864e5, CL = window.claims, MT = window.matcher;
+const WIN = 8, DAY = 864e5, CL = window.claims, MT = window.matcher, ROLES = window.createRoles(opts && opts.roles);
 
 /* ---------- DOM ---------- */
 function add(el, kids) {
@@ -96,22 +96,30 @@ function season() {
 const seasonYears = () => { const y = +MK.meta.through.slice(0, 4); return `${y - 5}\u2013${y - 1}`; };
 const againstAverage = v => `${Math.abs(Math.round(v))}% ${v < 0 ? 'below' : 'above'} average`;
 
-/* ---------- open roles, fetched one field at a time ----------
-   From the employers we read ourselves. Where scripts/open_jobs.py has built data/all/, every job it holds
-   (ours included) is used instead. */
+/* ---------- open roles, fetched one list at a time ----------
+   A list is a field ('data') or a job role ('role:product-manager'). From the employers we read ourselves.
+   Where scripts/open_jobs.py has built data/all/, every job it holds (ours included) is used instead. */
 const rows = {}, pending = {}, failed = new Set(), parsed = new Map(), cached = new Map();
 let full = null, asked = null;
 const whichData = () => asked || (asked = fetch('data/all/index.json')
   .then(r => (r.ok ? r.json() : null))
   .then(d => { full = d && d.fields && d.jobs ? d : null; })
   .catch(() => {}));
+const roleOf = key => (key.startsWith('role:') ? ROLES.by[key.slice(5)] || null : null);
+const read = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+function fetchList(key) {
+  const role = roleOf(key);
+  if (!role) return read(full && has(full.fields, key) ? `data/all/${key}.json` : `data/listings/${key}.json`).then(d => d.rows);
+  if (full && full.roles && has(full.roles, role.id)) return read(`data/all/roles/${role.id}.json`).then(d => d.rows);
+  /* a set built before there were role lists: the titles that belong, from the role's own field */
+  return loadRoles(role.field).then(ok => { if (!ok) throw new Error('field'); return rows[role.field].filter(r => ROLES.belongs(role.id, r[1])); });
+}
 function loadRoles(slug) {
   if (rows[slug]) return Promise.resolve(true);
   failed.delete(slug);
   if (!pending[slug]) pending[slug] = whichData()
-    .then(() => fetch(full && has(full.fields, slug) ? `data/all/${slug}.json` : `data/listings/${slug}.json`))
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(d => { rows[slug] = d.rows; return true; })
+    .then(() => fetchList(slug))
+    .then(list => { rows[slug] = list; return true; })
     .catch(() => { failed.add(slug); return false; })
     .finally(() => { delete pending[slug]; });
   return pending[slug];
@@ -147,12 +155,42 @@ const statePayState = code => statePay[code] ? 'ready' : stateFailed.has(code) ?
 /* the government job titles closest to a field, the one most people hold first. With a state whose file has
    arrived, each also carries that state's figures, or null where BLS publishes none. */
 function payFor(slug, code) {
-  if (!payData || !has(payData.fields, slug)) return null;
+  const role = roleOf(slug);
+  if (!payData || !(role || has(payData.fields, slug))) return null;
   const { fields, occupations, all, notes, year, month, retrieved } = payData;
   const here = code && statePay[code] && statePay[code].year === year ? statePay[code] : null;
-  const rows = fields[slug].map(c => ({ ...occupations[c], local: here ? here.occupations[c] || null : null })).sort((a, b) => b.jobs - a.jobs);
-  return { rows, all: { ...all, local: here ? here.all : null }, place: here ? stateName(code) : '', placeRetrieved: here ? here.retrieved : '', note: (notes || {})[slug] || '', year, month, retrieved };
+  const rows = (role ? role.pay.filter(c => has(occupations, c)) : fields[slug]).map(c => ({ ...occupations[c], local: here ? here.occupations[c] || null : null })).sort((a, b) => b.jobs - a.jobs);
+  return { rows, all: { ...all, local: here ? here.all : null }, place: here ? stateName(code) : '', placeRetrieved: here ? here.retrieved : '', note: role ? '' : (notes || {})[slug] || '', year, month, retrieved };
 }
+/* ---------- pay the ads themselves state ---------- */
+const PAY_FLOOR = 5;    /* fewer ads than this and there is no "typical" */
+/* from the ads that give a range or one fixed figure, each counted at its middle. converted: some of them give
+   it by the hour, day, week or month, counted here as a full-time year. */
+function postedPay(list) {
+  const ranged = list.filter(r => r.pay && r.pay[0] && r.pay[1]);
+  const mids = ranged.map(r => (r.pay[0] + r.pay[1]) / 2).sort((a, b) => a - b);
+  const at = q => { const x = (mids.length - 1) * q, i = Math.floor(x); return mids[i] + (mids[Math.min(i + 1, mids.length - 1)] - mids[i]) * (x - i); };
+  return { n: mids.length, of: list.length, converted: ranged.some(r => r.unit), ...(mids.length >= PAY_FLOOR ? { p25: at(.25), median: at(.5), p75: at(.75) } : {}) };
+}
+const thousands = v => `$${Math.round(v / 1000)}k`;
+const payRange = ([low, high]) => (thousands(low) === thousands(high) ? thousands(low) : `${thousands(low)}\u2013${thousands(high)}`);
+/* one ad's pay, in the unit the ad used */
+const UNITS = { h: [2080, 'an hour'], d: [260, 'a day'], w: [52, 'a week'], m: [12, 'a month'] };
+function statedPay({ pay, unit }) {
+  if (!pay) return '';
+  const [times, per] = UNITS[unit] || [1, 'a year'];
+  const one = v => {
+    if (times === 1) return thousands(v);
+    const x = Math.round((v / times) * 100) / 100;
+    return `$${x.toLocaleString('en-US', Number.isInteger(x) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+  const [low, high] = pay;
+  const amount = !low ? `Up to ${one(high)}` : !high ? `From ${one(low)}` : one(low) === one(high) ? one(low) : `${one(low)}\u2013${one(high)}`;
+  return `${amount} ${per}, as posted`;
+}
+/* false for a role list made do from a field, because no lists by role were built: it has some of the titles
+   and no pay */
+const wholeList = key => { const role = roleOf(key); return !role || !!(full && full.roles && has(full.roles, role.id)); };
 /* a yearly wage to the nearest thousand; "+" where BLS only says "at least this much" */
 const money = (row, key) => `$${Math.round(row[key] / 1000)}k${(row.capped || []).includes(key) ? '+' : ''}`;
 /* small state counts keep BLS's own rounding (to the nearest 10) */
@@ -182,7 +220,9 @@ function remoteness(title, loc, states, flag) {
   const hybrid = said !== loc || /hybrid/i.test(loc);
   return hybrid && !/\bremote\b/i.test(said) && !homeAlone(loc) ? 0 : flag;
 }
-const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote: remoteness(title, loc, states, remote), date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
+/* pay: [low, high] as a year's figures, 0 for an end the ad does not give; unit: how the ad gave it */
+const listedPay = (low, high) => ((low > 0 || high > 0) && !(low > 0 && high > 0 && high < low) ? [low > 0 ? low : 0, high > 0 ? high : 0] : null);
+const toRole = ([company, title, loc, states, remote, posted, lv, url, low, high, unit]) => ({ company, title, loc, states, remote: remoteness(title, loc, states, remote), date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null, pay: listedPay(low, high), unit: unit || '' });
 const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };
 /* A state list holds ads that name the state among a few. One naming WIDE states or more is a national or
    many-office ad, so it is listed apart ('wide') and doesn't pass for a local one. */
@@ -252,16 +292,17 @@ function search(list, text) {
     return words.every(w => where.includes(w));
   });
 }
-/* The tracked employers are a small slice, so each field also links to the big job sites' own search.
-   Only the job words and the place go in the address. */
+/* The tracked employers are a small slice, so each list also links to the big job sites' own search.
+   Only the job words and the place go in the address. The words are the visitor's own where they gave
+   some, else the role's name, else the field's. */
 const SEARCH = {
-  data: 'data analyst', software: 'software developer', itsys: 'systems analyst', itops: 'IT support', pm: 'project manager',
-  mgmt: 'operations manager', finance: 'finance', accounting: 'accountant', insurance: 'insurance', hr: 'human resources',
-  admin: 'administrative assistant', marketing: 'marketing', media: 'communications', sales: 'sales', service: 'customer service',
-  logistics: 'supply chain', mecheng: 'mechanical engineer', eleceng: 'electrical engineer', indeng: 'industrial engineer', civeng: 'civil engineer',
+  data: 'data analytics', software: 'software development', itsys: 'IT systems', itops: 'IT support', pm: 'project management',
+  mgmt: 'management', finance: 'finance', accounting: 'accounting', insurance: 'insurance', hr: 'human resources',
+  admin: 'administrative', marketing: 'marketing', media: 'communications', sales: 'sales', service: 'customer service',
+  logistics: 'supply chain', mecheng: 'mechanical engineering', eleceng: 'electrical engineering', indeng: 'industrial engineering', civeng: 'civil engineering',
 };
-function searchLinks(slug, place = 'all', state = '') {
-  const what = SEARCH[slug], remote = place === 'remote';
+function searchLinks(slug, place = 'all', state = '', words = '') {
+  const role = roleOf(slug), what = words || (role ? role.search || role.name : SEARCH[slug]), remote = place === 'remote';
   const named = place === 'state' || place === 'wide' ? (state === 'dc' ? 'Washington, DC' : stateName(state)) : '';
   const at = (base, params) => `${base}?${new URLSearchParams(params)}`;
   return {
@@ -307,6 +348,12 @@ function spelled(title) {
 }
 /* the shortcut has to start a word: "marketing manager" is not "remarketing manager" */
 const titled = (role, words) => spelled(role.title).includes(` ${words}`);
+/* "Senior Manager, Business Operations": the ads at that level come first, the rest keep their order */
+function nearLevel(list, want) {
+  if (want == null) return list;
+  const off = r => Math.min(2, Math.abs(r.lv - want));
+  return [...list].sort((a, b) => off(a) - off(b));
+}
 /* newest first, but no single employer fills the screen */
 function spread(list, max = 2) {
   const seen = {}, first = [], rest = [];
@@ -315,25 +362,28 @@ function spread(list, max = 2) {
 }
 
 /* ---------- what to do next ---------- */
-function actions(slug, { state = '', stage = 'looking' } = {}) {
+function actions(slug, { state = '', stage = 'looking', role = '' } = {}) {
   const f = FIELD[slug], A = MK.reports.applications, st = stateName(state), se = season();
-  const ready = rolesState(slug) === 'ready', waiting = rolesState(slug) === 'failed' ? 'The list of open roles didn\u2019t load.' : 'Open roles are loading.';
+  const mine = ROLES.by[role] || null, key = mine ? 'role:' + mine.id : slug;
+  const ready = rolesState(key) === 'ready', waiting = rolesState(key) === 'failed' ? 'The list of open roles didn\u2019t load.' : 'Open roles are loading.';
   /* a step counts in the chosen state, and offers the US list when the state has none */
   const here = state ? { place: 'state' } : {}, inSt = state ? ` in ${st}` : '';
-  const tally = filter => ({ n: openings(slug, { ...filter, ...here, state }).length, wide: state ? openings(slug, { ...filter, place: 'wide', state }).length : 0, us: openings(slug, filter).length });
+  const tally = filter => ({ n: openings(key, { ...filter, ...here, state }).length, wide: state ? openings(key, { ...filter, place: 'wide', state }).length : 0, us: openings(key, filter).length });
   const early = tally({ level: 'early' });
   const apart = (n, filter) => n ? [{ label: `See ${num(n)} listed in 5 or more states`, want: { ...filter, place: 'wide' } }] : [];
   const see = (t, filter) => !ready ? [] : t.n ? [{ label: 'See them', want: { ...filter, ...here } }]
     : [...apart(t.wide, filter), ...(t.us ? [{ label: `See ${num(t.us)} across the US`, want: filter }] : [])];
   /* "none here" must not hide the ads that name the state among many */
   const none = (t, what, plain) => t.wide ? `No ${what} names ${st} among fewer than 5 states. ${plural(t.wide, 'role')} ${t.wide === 1 ? 'lists' : 'list'} it among 5 or more.` : plain;
-  const named = ready ? TITLES[slug].filter(t => openings(slug).some(r => titled(r, t))) : [];
+  /* other names for the same work: related roles, or the field's common titles */
+  const others = mine ? mine.related.map(id => ({ label: ROLES.by[id].name, want: { view: id } }))
+    : ready ? TITLES[slug].filter(t => openings(slug).some(r => titled(r, t))).map(t => ({ label: t, want: { ...here, title: t } })) : [];
   const by = A.source.split(',')[0];
   const L = MK.layoffs, year = L.report.slice(-4), cuts = Math.round((L.ytd / L.prev_ytd - 1) * 100);
   const gov = L.industries.find(x => x.name === 'Government'), mostlyGov = gov && cuts < 0 && gov.prev - gov.ytd > (L.prev_ytd - L.ytd) / 2;
   const list = {
-    referral: { id: 'referral', verb: 'Ask', title: 'Ask two people for a referral', why: 'Start with people who work, or have worked, where you want to apply.', cta: 'Copy a message', copy: `Hi [name], I'm exploring ${f.name} roles and saw [company] is hiring a [job title]. Would you be open to referring me, or telling me a bit about the team? I can send a short summary of my background so it's easy to forward. Thank you!` },
-    titles: { id: 'titles', verb: 'Search', title: 'Search more than one job title', why: named.length ? 'The same work is advertised under different titles. Tap one to see those jobs.' : 'The same work is advertised under different titles.', go: named.map(t => ({ label: t, want: { ...here, title: t } })) },
+    referral: { id: 'referral', verb: 'Ask', title: 'Ask two people for a referral', why: 'Start with people who work, or have worked, where you want to apply.', cta: 'Copy a message', copy: `Hi [name], I'm exploring ${mine ? mine.name : f.name} roles and saw [company] is hiring a [job title]. Would you be open to referring me, or telling me a bit about the team? I can send a short summary of my background so it's easy to forward. Thank you!` },
+    titles: { id: 'titles', verb: 'Search', title: 'Search more than one job title', why: others.length ? 'The same work is advertised under different titles. Tap one to see those jobs.' : 'The same work is advertised under different titles.', go: others },
     remote: { id: 'remote', verb: 'Balance', title: "Don't rely on remote roles alone", why: `One hire took about ${Math.round(A.remote)} applications for remote jobs, ${Math.round(A.hybrid)} for hybrid and ${Math.round(A.onsite)} for on-site.`, note: `All roles at employers using ${by}, ${A.period}.` },
     season: { id: 'season', verb: 'Prepare',
       title: se.mood === 'slow' ? `Keep applying, and get ready for ${se.bestName}` : se.mood === 'busy' ? `Apply now: ${se.nowName} is usually busy` : 'Keep a steady pace',
@@ -357,6 +407,8 @@ function store() {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* private mode */ } };
   /* drop anything that no longer matches the data */
   if (!SLUGS.includes(data.field)) delete data.field;
+  if (!ROLES.by[data.role] || ROLES.by[data.role].field !== data.field) delete data.role;
+  if (typeof data.title !== 'string' || data.title.length > 80) delete data.title;
   if (!has(MK.states, data.state)) delete data.state;
   if (!STAGES.some(x => x[0] === data.stage)) delete data.stage;
   data.compare = Array.isArray(data.compare) ? data.compare.filter(x => SLUGS.includes(x)).slice(0, 2) : [];
@@ -380,11 +432,11 @@ function visit(st) {
 }
 /* rank among the fields in a saved snapshot; column 0 to 3 = 3 months, 1 year, 3 years, since 2020 */
 const rankThen = (table, slug, i) => SLUGS.filter(x => table[x]).sort((a, b) => table[b][i] - table[a][i]).indexOf(slug) + 1;
-function since(slug, prior, state) {
-  const newer = openings(slug, { days: 60, after: prior.day });
+function since(slug, prior, state, key = slug) {
+  const newer = openings(key, { days: 60, after: prior.day });
   const was = prior.through < MK.meta.through ? prior.v.new[slug] : null;
   return {
-    last: prior.day, capped: age(prior.day) > 60, ready: rolesState(slug) === 'ready',
+    last: prior.day, capped: age(prior.day) > 60, ready: rolesState(key) === 'ready',
     roles: newer.length, inState: state ? newer.filter(r => r.states.includes(state)).length : 0, employers: new Set(newer.map(r => r.company)).size,
     before: was ? { q: was[0], yoy: was[1], rankYoy: rankThen(prior.v.new, slug, 1) } : null,
     now: { ...metrics(slug, 'new'), rankYoy: rank(slug, 'new', 'yoy') },
@@ -436,19 +488,35 @@ function searchFields(title, duties = '') {
 }
 const FIT = { loose: 'No clear match. These are the nearest.', none: 'None of the 20 office fields fits that well. They come from Indeed\u2019s categories, so many jobs have none of their own.' };
 
-function picker({ state = '', title = 'What kind of work do you do?', askState = true, onPick }) {
+/* onRole: offer job roles too. example: what they searched last, shown in the empty box. */
+function picker({ state = '', title = 'What kind of work do you do?', askState = true, example = '', onPick, onRole }) {
   overlay('ov-picker', title, (box, close) => {
     const sel = h('select', { id: 'pk-state' }, h('option', { value: '', text: 'Skip for now' }),
       Object.entries(MK.states).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => h('option', { value: k, text: v })));
     sel.value = state;
     const results = h('ul', { class: 'pk-list' }), message = h('p', { class: 'pk-msg' });
-    const choose = slug => { close(); onPick(slug, sel.value); };
+    const choose = slug => { close(); onPick(slug, sel.value, input.value.trim()); };
+    const chooseRole = id => { const typed = input.value.trim(); close(); onRole(id, typed, sel.value); };
     const search = () => searchFields(input.value, about.value);
-    const refresh = () => { const found = draw(); announce(found.fit === 'none' ? FIT.none : plural(found.items.length, 'matching field')); };
+    const rolesFound = () => (onRole ? ROLES.find(input.value).slice(0, 5) : []);
+    const refresh = () => { const found = draw(), n = rolesFound().length; announce(n ? plural(n, 'matching job title') : found.fit === 'none' ? FIT.none : plural(found.items.length, 'matching field')); };
     /* Enter only picks a clear match; a loose one has to be chosen on purpose */
-    const enter = e => { if (e.key !== 'Enter') return; const { items } = search(); if (items[0] && (items[0].strong || (items.length === 1 && !items[0].suggested))) choose(items[0].f.slug); };
-    const input = h('input', { type: 'search', class: 'pk-input', placeholder: 'Your job title, e.g. "recruiter"', 'aria-label': 'Your job title, or a field name', autocomplete: 'off', oninput: refresh, onkeydown: enter });
-    const about = h('textarea', { class: 'pk-about', rows: 2, 'aria-label': 'What you do, in a few words', placeholder: 'e.g. reporting dashboards, stakeholder requests', oninput: refresh });
+    const enter = e => {
+      if (e.key !== 'Enter') return;
+      const role = onRole && ROLES.clear(input.value);
+      if (role) return chooseRole(role.id);
+      const { items } = search();
+      if (!rolesFound().length && items[0] && (items[0].strong || (items.length === 1 && !items[0].suggested))) choose(items[0].f.slug);
+    };
+    const input = h('input', { type: 'search', class: 'pk-input', placeholder: example ? `Your job title, e.g. "${example}"` : 'Your job title', 'aria-label': 'Your job title, or a field name', autocomplete: 'off', oninput: refresh, onkeydown: enter });
+    const about = h('textarea', { class: 'pk-about', rows: 2, 'aria-label': 'What you do, in a few words', placeholder: 'Tasks, tools, or who you support', oninput: refresh });
+    function roleRow({ role }) {
+      const counts = full && full.role_counts && full.role_counts[role.id], n = counts ? counts[sel.value || 'all'] || 0 : null;
+      return h('li', {}, h('button', { type: 'button', 'data-f': `pk-role-${role.id}`, onclick: () => chooseRole(role.id) },
+        h('span', { class: 'pk-name' }, role.name, h('small', { text: `Market trend: ${FIELD[role.field].name}` })),
+        n == null ? null : h('span', { class: 'pk-chg' }, h('b', { text: num(n) }), h('small', { text: `jobs, ${sel.value ? sel.value.toUpperCase() : 'US'}` }))));
+    }
+    const label = text => h('li', { class: 'pk-label' }, text);
     function row({ f, why, note, strong, suggested }) {
       const m = metrics(f.slug), d = dir(m.yoy);
       return h('li', {}, h('button', { type: 'button', onclick: () => choose(f.slug) },
@@ -459,13 +527,16 @@ function picker({ state = '', title = 'What kind of work do you do?', askState =
         h('span', { class: 'pk-chg ' + d }, h('b', { text: pct(m.yoy) }), h('small', { text: 'new ads, 1 yr' }))));
     }
     function draw() {
-      const found = search();
-      message.textContent = FIT[found.fit] || '';
+      const found = search(), roles = rolesFound();
+      /* with a job title found, the broad fields are only a fall-back: keep the best two */
+      message.textContent = roles.length ? '' : FIT[found.fit] || '';
       message.hidden = !message.textContent;
-      results.replaceChildren(...found.items.map(row));
-      if (found.fit === 'none') results.append(h('li', {}, h('button', { type: 'button', class: 'pk-all', text: 'See all 20 fields', onclick: () => { input.value = ''; about.value = ''; draw(); input.focus(); } })));
+      const fields = roles.length ? (found.fit === 'none' ? [] : found.items.slice(0, 2)) : found.items;
+      results.replaceChildren(...(roles.length ? [label('Job titles'), ...roles.map(roleRow), ...(fields.length ? [label('Or a broad field')] : [])] : []), ...fields.map(row));
+      if (!roles.length && found.fit === 'none') results.append(h('li', {}, h('button', { type: 'button', class: 'pk-all', text: 'See all 20 fields', onclick: () => { input.value = ''; about.value = ''; draw(); input.focus(); } })));
       return found;
     }
+    sel.addEventListener('change', () => draw());
     add(box, [
       h('div', { class: 'pk-head' }, h('h2', { text: title }), h('button', { type: 'button', class: 'ov-x', 'aria-label': 'Close', onclick: close, text: '\u00D7' })),
       input,
@@ -474,6 +545,7 @@ function picker({ state = '', title = 'What kind of work do you do?', askState =
       askState ? h('label', { class: 'pk-state', for: 'pk-state' }, h('span', {}, 'Your state ', h('small', { text: '(optional, saved on this device only)' })), sel) : null,
     ]);
     draw();
+    if (onRole && !full) whichData().then(() => box.isConnected && draw());   /* the counts arrive with the index */
   });
 }
 
@@ -688,5 +760,5 @@ function columns(values, { labels, highlight, fmt, tip }) {
 }
 const src = (text, url) => h('p', { class: 'd-src' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener', text }) : text);
 
-return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, search, placesFirst, placeText, full: () => full, searchLinks, TITLES, titled, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
+return { announce, MK, h, s, $, num, pct, date, monthYear, fullDate, today, has, ordinal, plural, MONTHS, FIELD, SLUGS, stateName, metrics, order, rank, dir, verdict, season, seasonYears, againstAverage, loadRoles, rolesState, openings, search, placesFirst, placeText, full: () => full, whichData, wholeList, ROLES, postedPay, payRange, statedPay, nearLevel, searchLinks, TITLES, titled, loadPay, payState, loadStatePay, statePayState, payFor, money, headcount, spread, ago, age, actions, STAGES, store, visit, rankThen, since, overlay, picker, searchFields, copyText, shareSheet, shareCard, summaryText, chart, indexOfMonth, spark, roll, change, meanAt, bars, columns, src, WIN };
 };

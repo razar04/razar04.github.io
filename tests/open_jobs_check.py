@@ -53,6 +53,58 @@ assert refused(lambda: o.check(full, index, {"jobs": 3, "fields": {"sales": 50}}
 bad = {**full, "accounting": [["X", "Accountant", "Austin", ["zz"], 0, "2026-12-27", 2, "https://example.com/1"]]}
 assert refused(lambda: o.check(bad, index, None, **ok))
 
+# pay is taken only as a year's figure that can be trusted
+assert o.yearly(100_000, 140_000, "USD", "YEAR") == (100_000, 140_000, "")
+assert o.yearly(50, 60, None, "HOUR") == (104_000, 124_800, "h")
+assert o.yearly(10_000, None, "USD", "MONTH") == (120_000, 0, "m")                    # one end stays one end
+assert o.yearly(None, 90_000, "USD", "YEAR") == (0, 90_000, "")
+assert o.yearly(150_000, 100_000, "USD", "year") == (100_000, 150_000, "")            # ends the wrong way round
+for bad in [(100_000, 140_000, "EUR", "YEAR"), (100_000, 140_000, "USD", None), (50, 60, "USD", "YEAR"), (None, None, "USD", "YEAR"),
+            (25_000, 400_000, "USD", "YEAR"), (2_000_000, 3_000_000, "USD", "YEAR")]:
+    assert o.yearly(*bad) == o.NO_PAY, bad
+
+
+def paid(title, company="Acme", location="Newark, NJ, US", pay=(None, None, None, None), posted="2026-12-20T10:00:00", source="workday"):
+    return (*job(title, company=company, location=location, posted=posted, source=source), *pay)
+
+
+own_rows = {"data": [["Known Co", "Product Manager", "Austin, TX", ["tx"], 0, "2026-12-27", 2, "https://example.com/own-pm"],
+                     ["Only Ours", "Senior Product Manager", "Austin, TX", ["tx"], 0, "2026-12-27", 3, "https://example.com/ours"]]}
+by_role = o.select_roles([
+    paid("Product Manager", pay=(120_000.0, 150_000.0, "USD", "YEAR")),       # a title no field takes
+    paid("Product Manager", company="Known Co"),                              # an employer we read ourselves still counts
+    paid("Product Analyst", company="NVIDIA Corporation", location="Santa Clara, CA, US"),
+    paid("Technical Product Analyst", company="NVIDIA", location="US, CA, Santa Clara"),
+    paid("Senior Product Analyst", company="NVIDIA", location="US, CA, Santa Clara"),
+    paid("AI Lab Co-Founder / Head of Product", company="Spammy"),
+    paid("Customer Service Rep - Retail Store"), paid("Customer Service Representative"), paid("Retail Media Account Manager"),
+    paid("Product Manager", company="Old", posted="2026-09-01T00:00:00"), paid("Product Manager", company="Board", source="builtin"),
+    paid("Product Manager", company="Abroad", location="Berlin, DE"),
+    paid("Senior Manager, Business Operations", company="Many", location="Newark, NJ; New York, NY; Austin, TX; Seattle, WA; Boston, MA"),
+], today, own_rows)
+names = lambda i: sorted(r[0] + " | " + r[1] for r in by_role[i])
+assert names("product-manager") == ["Acme | Product Manager", "Known Co | Product Manager", "Only Ours | Senior Product Manager"], names("product-manager")
+assert {r[0] for r in by_role["product-analyst"]} == {"NVIDIA"}, names("product-analyst")          # one employer, one spelling
+# store work is left out where store ads are common; elsewhere "retail" names the client, not a shop job
+assert names("customer-support") == ["Acme | Customer Service Representative"], names("customer-support")
+assert names("account-manager") == ["Acme | Retail Media Account Manager"], names("account-manager")
+assert next(r for r in by_role["product-manager"] if r[0] == "Acme")[8:] == [120_000, 150_000, ""]
+assert all(len(r) == 11 for found in by_role.values() for r in found)
+assert o.role_counts(by_role["business-operations"], today) == {"all": 1}                          # five states is not a local ad
+assert o.role_counts(by_role["product-manager"], today) == {"all": 3, "nj": 2, "tx": 1}
+assert o.role_counts(by_role["product-manager"], today + dt.timedelta(days=40)) == {}
+o.check_roles(by_role, None, floor=1)
+assert refused(lambda: o.check_roles(by_role, None, floor=1_000))
+assert refused(lambda: o.check_roles(by_role, {"roles": {"product-manager": 100}}, floor=1))
+assert refused(lambda: o.check_roles({"x": [["A", "B", "C", ["zz"], 0, "2026-12-20", 2, "https://example.com/1", 0, 0, ""]]}, None, floor=1))
+
+with tempfile.TemporaryDirectory() as folder:
+    out = Path(folder) / "all"
+    o.write(out, full, index, by_role)
+    assert json.loads((out / "roles" / "product-manager.json").read_text(encoding="utf-8"))["rows"] == by_role["product-manager"]
+    o.write(out, full, index)
+    assert not (out / "roles").exists()
+
 with tempfile.TemporaryDirectory() as folder:
     out = Path(folder) / "all"
     o.write(out, full, index)

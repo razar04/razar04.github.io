@@ -51,6 +51,27 @@ test('the built set of jobs, where there is one, is whole', t => {
   assert.strictEqual(total, index.jobs);
 });
 
+/* a set built before there were roles has none; the page then makes do with the fields */
+test('the built role lists, where there are any, are whole and match their counts', t => {
+  const file = name => path.join(MARKET, 'data', name), readJson = name => JSON.parse(fs.readFileSync(file(name), 'utf8'));
+  const index = fs.existsSync(file('all/index.json')) ? readJson('all/index.json') : null;
+  if (!index || !index.roles) return t.skip('not built here');
+  const states = readJson('app.json').states, roles = JSON.parse(fs.readFileSync(path.join(MARKET, 'roles.json'), 'utf8')).roles;
+  const day = n => new Date(Date.parse(index.built) + n * 864e5).toISOString().slice(0, 10), oldest = day(-61), newest = day(0);
+  assert.deepStrictEqual(Object.keys(index.roles).sort(), roles.map(r => r.id).sort(), 'every role');
+  for (const [id, count] of Object.entries(index.roles)) {
+    const { rows } = readJson(`all/roles/${id}.json`);
+    assert.strictEqual(rows.length, count, `${id}: not the number the index gives`);
+    const pay = ([low, high, unit]) => [low, high].every(v => v === 0 || (v >= 20000 && v <= 1000000)) && (!low || !high || high >= low)
+      && ['', 'h', 'd', 'w', 'm'].includes(unit) && (low || high || unit === '');
+    const bad = rows.find(r => !(r.length === 11 && r[1] && /^https?:\/\//.test(r[7]) && r[3].every(s => s in states) && r[5] >= oldest && r[5] <= newest
+      && pay(r.slice(8))));
+    assert.ok(!bad, `${id}: ${JSON.stringify(bad)}`);
+    const nj = new Set(rows.filter(r => r[5] >= day(-30) && r[3].includes('nj') && r[3].length < 5).map(r => `${r[0]}|${r[1].toLowerCase()}`)).size;
+    assert.strictEqual(index.role_counts[id].nj || 0, nj, `${id}: the New Jersey count`);
+  }
+});
+
 test('the builder keeps the right jobs and refuses a broken download', () => {
   const python = process.platform === 'win32' ? 'python' : 'python3';
   assert.match(execFileSync(python, ['-B', path.join(__dirname, 'open_jobs_check.py')], { encoding: 'utf8' }), /ok/);
