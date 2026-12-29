@@ -22,21 +22,41 @@ RANK_WORDS = set("senior junior associate assistant group principal lead staff g
                  "deputy interim executive managing general technical vp avp i ii iii intern trainee".split())
 
 
-# "Director of Product Engineering" leads engineering: after "director of product" these words name other work
-HEADS = re.compile(r"^(director|director of|head of|vp|vp of) product$")
-OTHER_WORK = set("engineering development analytics analysis science design quality safety security support operations marketing finance counsel legal compliance sales communications partnerships aligned".split())
+# "Director of Product Software Engineering" leads engineering, "Product & Design" is a joint remit: see market/roles.js
+HEADS = re.compile(r"^(?:director|director of|head of|vp|vp of) (product|marketing|operations)$")
+OTHER_WORK = {
+    "product": set("engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned".split()),
+    "marketing": set("operations analytics analysis science technology engineering finance accounting".split()),
+    "operations": set("strategy analytics science engineering finance accounting".split()),
+}
+SEPARATOR = re.compile(r"[,;:()\[\]|\u2013\u2014]| -|- ")
 
 
-def holds(text, phrase):
+def marked(title):
+    """The title with a comma wherever its punctuation starts a new part."""
+    parts = (norm(part).strip() for part in SEPARATOR.split(re.sub(r"(product|marketing|operations)-", r"\1, ", title.lower())))
+    return " " + " , ".join(part for part in parts if part) + " "
+
+
+def other_work(tail, of):
+    if tail[:1] != ["&"]:
+        return any(w in OTHER_WORK[of] for w in tail[:2])
+    return of == "product" and any(w in OTHER_WORK[of] for w in tail[2:5])
+
+
+def holds(text, phrase, parts):
     turned, head = TURNED.match(phrase), HEADS.match(phrase)
+    if f" {phrase} " not in text:
+        return False
     if not turned and not head:
-        return f" {phrase} " in text
-    at = text.find(f" {phrase} ")
-    while at >= 0:
-        before, after = text[:at].split(), text[at + len(phrase) + 2:].split()
-        if (not turned or not before or before[-1] in RANK_WORDS) and (not head or not after or after[0] not in OTHER_WORK):
+        return True
+    hay = parts if head else text
+    for found in re.finditer(" " + "(?: ,)? ".join(phrase.split()) + "(?= )", hay):
+        before = [w for w in hay[:found.start()].split() if w != ","]
+        if turned and before and before[-1] not in RANK_WORDS:
+            continue
+        if not head or not other_work(hay[found.end():].split(" , ")[0].split(), head[1]):
             return True
-        at = text.find(f" {phrase} ", at + 1)
     return False
 
 
@@ -53,5 +73,6 @@ def matches(title):
     text = norm(title)
     if not ANY.search(text) or any(f" {x} " in text for x in NEVER):
         return []
+    parts = marked(title)
     return [r["id"] for r in ROLES
-            if any(holds(text, p) for p in r["titles"]) and not any(f" {x} " in text for x in r.get("not", ()))]
+            if any(holds(text, p, parts) for p in r["titles"]) and not any(f" {x} " in text for x in r.get("not", ()))]

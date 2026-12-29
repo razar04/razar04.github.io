@@ -19,38 +19,56 @@ const within = (text, phrase) => text.includes(` ${phrase} `);
    a title or after a word that only says how senior or how wide. */
 const TURNED = /^(manager|analyst|coordinator|director(?! of)) /;
 const RANK_WORDS = new Set('senior junior associate assistant group principal lead staff global regional national area district deputy interim executive managing general technical vp avp i ii iii intern trainee'.split(' '));
-/* "Director of Product Engineering" leads engineering: after "director of product" these words name other work */
-const HEADS = /^(director|director of|head of|vp|vp of) product$/;
-const OTHER_WORK = new Set('engineering development analytics analysis science design quality safety security support operations marketing finance counsel legal compliance sales communications partnerships aligned'.split(' '));
-function holds(text, phrase) {
-  const turned = TURNED.test(phrase), head = HEADS.test(phrase);
-  if (!turned && !head) return within(text, phrase);
-  for (let at = text.indexOf(` ${phrase} `); at >= 0; at = text.indexOf(` ${phrase} `, at + 1)) {
-    const before = text.slice(0, at).split(' ').pop(), after = text.slice(at + phrase.length + 2).split(' ')[0];
-    if ((!turned || !before || RANK_WORDS.has(before)) && (!head || !OTHER_WORK.has(after))) return true;
+/* "Director of Product Software Engineering" leads engineering: after "director of product", "... of marketing" or
+   "... of operations", the next two words can name other work. They count only within the same part of the title,
+   so "Director of Product - Partnerships" stays. After "&", "Product & Design" is a joint remit and stays, while
+   "Product & Process Engineering" is another job; marketing and operations keep any "&", being one of the two. */
+const HEADS = /^(?:director|director of|head of|vp|vp of) (product|marketing|operations)$/;
+const words = text => new Set(text.split(' '));
+const OTHER_WORK = {
+  product: words('engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned'),
+  marketing: words('operations analytics analysis science technology engineering finance accounting'),
+  operations: words('strategy analytics science engineering finance accounting'),
+};
+const SEPARATOR = /[,;:()\[\]|\u2013\u2014]| -|- /;
+/* the title with a comma wherever its punctuation starts a new part */
+const marked = title => ` ${String(title).toLowerCase().replace(/(product|marketing|operations)-/g, '$1, ').split(SEPARATOR).map(part => norm(part).trim()).filter(Boolean).join(' , ')} `;
+function otherWork(tail, of) {
+  if (tail[0] !== '&') return tail.slice(0, 2).some(w => OTHER_WORK[of].has(w));
+  return of === 'product' && tail.slice(2, 5).some(w => OTHER_WORK[of].has(w));
+}
+function holds(text, phrase, parts) {
+  const turned = TURNED.test(phrase), head = HEADS.exec(phrase);
+  if (!within(text, phrase)) return false;
+  if (!turned && !head) return true;
+  const hay = head ? parts : text;
+  for (const found of hay.matchAll(new RegExp(` ${phrase.split(' ').join('(?: ,)? ')}(?= )`, 'g'))) {
+    const before = hay.slice(0, found.index).split(' ').filter(w => w && w !== ',').pop();
+    if (turned && before && !RANK_WORDS.has(before)) continue;
+    if (!head || !otherWork(hay.slice(found.index + found[0].length).split(' , ')[0].trim().split(' '), head[1])) return true;
   }
   return false;
 }
 /* the longest of the role's phrases found in the title; '' when none is, or when a phrase rules the title out */
-function phraseIn(role, text) {
+function phraseIn(role, text, parts) {
   if ((role.not || []).some(x => within(text, x)) || never.some(x => within(text, x))) return '';
-  return role.titles.reduce((best, p) => (p.length > best.length && holds(text, p) ? p : best), '');
+  return role.titles.reduce((best, p) => (p.length > best.length && holds(text, p, parts) ? p : best), '');
 }
-const belongs = (id, title) => !!by[id] && !!phraseIn(by[id], norm(title));
+const belongs = (id, title) => !!by[id] && !!phraseIn(by[id], norm(title), marked(title));
 
 /* the roles someone may mean, best first. exact: their words hold one of the role's titles. */
 function find(query) {
-  const text = norm(query), typed = text.trim(), found = [];
+  const text = norm(query), parts = marked(query), typed = text.trim(), found = [];
   if (!typed) return [];
-  const words = typed.split(' ');
+  const begun = typed.split(' ');
   list.forEach((role, i) => {
-    const phrase = phraseIn(role, text);
+    const phrase = phraseIn(role, text, parts);
     if (typed === norm(role.name).trim()) return found.push({ role, phrase, exact: true, score: 3000, i });   /* a role's own name */
     if (phrase) return found.push({ role, phrase, exact: true, score: (role.generic ? 1000 : 2000) + phrase.length, i });
     if ((role.short || []).includes(typed)) return found.push({ role, phrase: '', exact: false, score: 500, i });
     /* still typing: every word starts a word of the role's name or of one of its titles */
     if (typed.length < 3) return null;
-    const starts = [role.name, ...role.titles].some(t => { const parts = norm(t).trim().split(' '); return words.every(w => parts.some(p => p.startsWith(w))); });
+    const starts = [role.name, ...role.titles].some(t => { const inName = norm(t).trim().split(' '); return begun.every(w => inName.some(p => p.startsWith(w))); });
     return starts ? found.push({ role, phrase: '', exact: false, score: 100, i }) : null;
   });
   return found.sort((a, b) => b.score - a.score || a.i - b.i);

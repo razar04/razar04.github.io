@@ -465,12 +465,12 @@ function headToHead(a, b) {
 /* the pay the listed ads give; where too few give a range, what the same search gives across the US */
 function payNote(found, us) {
   const p = C.postedPay(found);
-  const band = x => `${C.payRange([x.p25, x.p75])} a year for the middle half, typically ${C.payRange([x.median, x.median])} (${C.num(x.n)} of ${C.num(x.of)} jobs list a salary or range).${x.converted ? ' Hourly and other rates count as a full-time year.' : ''}`;
+  const band = x => `${C.payRange([x.p25, x.p75])} a year for the middle half, typically ${C.payRange([x.median, x.median])} (${C.num(x.n)} of ${C.num(x.of)} jobs list a fixed salary or full range).${x.converted ? ' Hourly and other rates count as a full-time year.' : ''}`;
   if (p.p25) return `Posted pay here: ${band(p)}`;
-  const here = !p.of ? '' : p.n ? `Only ${C.num(p.n)} of these ${C.num(p.of)} jobs ${p.n === 1 ? 'lists' : 'list'} a salary or range, too few for a typical figure.`
-    : p.of === 1 ? 'This job lists no salary or range in our data.' : `None of these ${C.num(p.of)} jobs lists a salary or range in our data.`;
+  const here = !p.of ? '' : p.n ? `Only ${C.num(p.n)} of these ${C.num(p.of)} jobs ${p.n === 1 ? 'lists' : 'list'} a fixed salary or full range, too few for a typical figure.`
+    : p.of === 1 ? 'This job lists no fixed salary or full range in our data.' : `None of these ${C.num(p.of)} jobs lists a fixed salary or full range in our data.`;
   const w = us ? C.postedPay(us) : { of: 0 };
-  const wider = w.p25 ? `Across the US: ${band(w)}` : w.of ? `Across the US, ${C.num(w.n)} of ${C.num(w.of)} jobs ${w.n === 1 ? 'lists' : 'list'} a salary or range, too few for a typical figure.` : '';
+  const wider = w.p25 ? `Across the US: ${band(w)}` : w.of ? `Across the US, ${C.num(w.n)} of ${C.num(w.of)} jobs ${w.n === 1 ? 'lists' : 'list'} a fixed salary or full range, too few for a typical figure.` : '';
   return [here, wider].filter(Boolean).join(' ');
 }
 function rolesSection(slug) {
