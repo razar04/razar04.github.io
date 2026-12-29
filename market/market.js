@@ -38,6 +38,7 @@ const LENSES = {
 const KEYS = Object.keys(LENSES);
 const RANGES = { '3M': 13, '6M': 26, '1Y': 52, '2Y': 104, '3Y': 156, '5Y': 260, All: MK.dates.length - C.WIN };
 const state = () => st.get().state || '';
+const daysBetween = (from, to) => Math.round((new Date(to.slice(0, 10) + 'T12:00:00') - new Date(from.slice(0, 10) + 'T12:00:00')) / 864e5);
 /* set when Back returns to the start view of a first visit: the field chosen since stays saved for next time */
 let startView = false;
 const mine = () => startView ? '' : st.get().field || '';
@@ -54,9 +55,10 @@ if (linkField) {
 /* what this person saw on an earlier day, if they have been here before */
 const prior = C.visit(st);
 
-/* the job list as it opens: everywhere, any level, the last 30 days, nothing typed */
-const UNFILTERED = { place: 'all', level: 'any', days: 30, more: 0, find: '' };
-const ui = { sel: mine() || 'all', lens: 'yoy', kind: 'new', range: '1Y', mode: 'change', from: null, to: null, showAll: true, figures: false, ...UNFILTERED };
+/* the job list as it opens: your state if you chose one, any level, the last 30 days, nothing typed */
+const UNFILTERED = { place: 'all', level: 'any', days: 30, more: 0, find: '', title: '' };
+const home = () => (state() ? 'state' : 'all');
+const ui = { sel: mine() || 'all', lens: 'yoy', kind: 'new', range: '1Y', mode: 'change', from: null, to: null, showAll: true, figures: false, ...UNFILTERED, place: home() };
 const about = () => h('a', { href: '#method', 'data-f': 'about', text: 'About the data' });
 const THEME = { brand: 'Raza Ali \u00B7 US job market', bg: '#ffffff', fg: '#101225', muted: '#666a84', accent: '#4f46e5', head: 'Archivo, system-ui', body: 'Archivo, system-ui', headWeight: 700 };
 const val = (slug, key) => { const m = C.metrics(slug, ui.kind); return key === 'level' ? m.level - 100 : m[key]; };
@@ -95,13 +97,13 @@ function choose(slug, stateCode) {
 }
 /* draws the page again, from the top, for the field you are now on */
 function showField() {
-  ui.sel = mine() || 'all'; Object.assign(ui, UNFILTERED);
+  ui.sel = mine() || 'all'; Object.assign(ui, UNFILTERED, { place: home() });
   render(); window.scrollTo({ top: 0, behavior: 'instant' }); side.scrollTop = 0;
   land(openBox.querySelector('h1'));
 }
 const pick = () => C.picker({ state: state(), title: 'What kind of work do you do?', onPick: choose });
 function select(slug, open = true) {
-  ui.sel = slug; Object.assign(ui, UNFILTERED);
+  ui.sel = slug; Object.assign(ui, UNFILTERED, { place: home() });
   markRows(); drawFour(); drawSide(); side.scrollTop = 0;
   if (open && sheetMode()) openSheet();
   else if (open) C.announce(`${FIELD[slug].name} is shown in the detail panel`);
@@ -218,7 +220,7 @@ function scrollPanel(where) {
 function showJobs(want) {
   Object.assign(ui, UNFILTERED, want);
   /* a title the state has no ad for is shown across the US, not as an empty list */
-  if (ui.find && ui.place === 'state' && !C.search(C.openings(ui.sel, { place: 'state', state: state() }), ui.find).length) ui.place = 'all';
+  if (ui.title && ui.place === 'state' && !C.openings(ui.sel, { place: 'state', state: state() }).some(r => C.titled(r, ui.title))) ui.place = 'all';
   drawSide();
   scrollPanel('jobs');
 }
@@ -227,16 +229,13 @@ function showJobs(want) {
 let headline = null;
 function unit(slug) {
   const say = h('p', { class: 'say', 'aria-live': 'polite' }), mkt = h('p', { class: 'mkt' });
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Compare the latest 8 weeks with' },
-    KEYS.map(k => h('button', { type: 'button', 'data-k': k, text: LENSES[k].bench, onclick: () => setLens(k) })));
+  /* the time span is chosen with the buttons above the list of fields; this sentence follows them */
   function draw() {
     const count = x => { const m = C.metrics(x, 'new'); return Math.round(ui.lens === 'level' ? m.level : 100 + m[ui.lens]); };
     say.replaceChildren(`For every 100 new ${CL.NOUN[slug] ? CL.NOUN[slug] + ' ' : ''}job ads ${LENSES[ui.lens].then}, the latest 8 weeks had `, h('em', { text: count(slug) }), '.');
     mkt.textContent = slug === 'all' ? 'Indeed adjusts for the usual seasonal pattern. Holidays can still move a reading.' : `Across all US jobs the same count is ${count('all')}.`;
-    [...seg.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === ui.lens)));
   }
-  const el = h('div', { class: 'unit' }, say,
-    h('div', { class: 'against' }, h('span', { text: 'Compare with' }), seg, mkt));
+  const el = h('div', { class: 'unit' }, say, mkt);
   draw();
   return { el, draw };
 }
@@ -298,17 +297,19 @@ function moreFigures(f, v) {
 function drawOpening() {
   const f = mine(), through = date(MK.meta.through, { month: 'short', day: 'numeric' });
   headline = unit(f || 'all');
+  /* Indeed usually runs a week or so behind; say so when the gap is much wider than that */
+  const late = daysBetween(MK.meta.through, MK.meta.built) > 10 ? date(MK.meta.built, { month: 'short', day: 'numeric' }) : '';
   let text, beside = headline.el;
   if (!f) {
     text = h('div', {},
-      h('p', { class: 'kicker', text: `US office job market, 8 weeks to ${through}` }),
+      h('p', { class: 'kicker', text: `US office job market, 8 weeks to ${through}${late ? ` (Indeed\u2019s latest, checked ${late})` : ''}` }),
       h('h1', { text: 'Is your job market getting better or worse?' }),
       h('p', { class: 'sub', text: 'Find your kind of work and see where it stands, what has changed and what to do this week. No sign-up.' }),
       h('button', { type: 'button', class: 'ask', onclick: pick }, h('span', { text: 'Your job title\u2026' }), h('b', { text: 'See where I stand' })));
   } else {
     const v = C.verdict(f);
     text = h('div', {},
-      h('p', { class: 'kicker', text: `${FIELD[f].name}, US. Indeed\u2019s figures, 8 weeks to ${through}` }),
+      h('p', { class: 'kicker', text: `${FIELD[f].name}, US. Indeed\u2019s figures, 8 weeks to ${through}${late ? ` (its latest, checked ${late})` : ''}` }),
       h('h1', { text: v.headline + '.' }),
       h('p', { class: 'sub', text: v.versus }),
       jobsButton());
@@ -321,37 +322,16 @@ function drawOpening() {
 let fourBox = null;
 function drawFour() {
   if (!fourBox || !mine()) return;
-  const me = mine(), other = ui.sel !== me && ui.sel !== 'all' ? ui.sel : '';
-  const ranks = KEYS.map(k => rankOf(me, k)), lo = Math.min(...ranks), hi = Math.max(...ranks);
-  const [title, sub, heads, holder, legend] = fourBox.parts;
+  const ranks = KEYS.map(k => rankOf(mine(), k)), lo = Math.min(...ranks), hi = Math.max(...ranks);
+  const [title, sub, row] = fourBox.parts, ads = ui.kind === 'new' ? 'new job ads' : 'all job ads';
   title.textContent = 'Your rank by time span';
-  sub.textContent = lo === hi ? `${ordinal(lo)} of 20 on every time span.` : `From ${ordinal(lo)} to ${ordinal(hi)} of 20, depending on how far back you look.`;
-  if (ui.kind === 'total') sub.textContent += ' Counting all ads, not just new ones.';
-  keepFocus(heads, () => heads.replaceChildren(...KEYS.map((k, i) => h('button', { type: 'button', 'data-f': `rank-${k}`, 'aria-pressed': String(ui.lens === k), 'aria-label': `${ordinal(ranks[i])} of 20 ${LENSES[k].over}`, onclick: () => setLens(k) }, h('b', { text: ordinal(ranks[i]) }), LENSES[k].label))));
-  const W = Math.max(280, holder.clientWidth), H = 180, top = 8, bottom = 8;
-  const X = i => W * (i + .5) / 4, Y = r => top + (r - 1) / (SLUGS.length - 1) * (H - top - bottom);
-  const all = Object.fromEntries(SLUGS.map(x => [x, KEYS.map(k => rankOf(x, k))]));
-  const path = x => 'M' + all[x].map((r, i) => `${X(i)} ${Y(r)}`).join('L');
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${FIELD[me].name} ranks ${ranks.map((r, i) => `${ordinal(r)} ${LENSES[KEYS[i]].over}`).join(', ')}, out of 20.` });
-  svg.append(s('text', { x: 0, y: Y(1) + 4 }, '1st'), s('text', { x: 0, y: Y(20) + 4 }, '20th'));
-  SLUGS.filter(x => x !== me && x !== other).forEach(x => svg.append(s('g', {},
-    s('path', { d: path(x), class: 'hit', onclick: () => select(x) }, s('title', {}, FIELD[x].name)), s('path', { d: path(x), class: 'bg', 'pointer-events': 'none' }))));
-  const marks = (slug, cls, color, dx, anchor) => {
-    svg.append(s('path', { d: path(slug), class: cls }));
-    all[slug].forEach((r, i) => svg.append(s('circle', { cx: X(i), cy: Y(r), r: cls === 'me' ? 6 : 4.5, style: `fill:${color};stroke:#fff;stroke-width:2` }),
-      s('text', { x: X(i) + dx, y: Y(r) + (r <= 2 ? 16 : -8), 'text-anchor': anchor, style: `fill:${color};font-weight:800` }, ordinal(r))));
-  };
-  if (other) marks(other, 'sel', 'var(--c-sel)', -9, 'end');
-  marks(me, 'me', 'var(--accent)', 9, 'start');
-  holder.replaceChildren(svg);
-  legend.replaceChildren(...[h('span', {}, h('i', { style: 'background:var(--accent)' }), FIELD[me].short), other ? h('span', {}, h('i', { style: 'background:var(--c-sel)' }), FIELD[other].short) : null, h('span', {}, h('i', { style: 'background:#dfe1ec' }), 'Other fields (tap a line)')].filter(Boolean));
+  sub.textContent = `${lo === hi ? `${ordinal(lo)} of 20 office fields for change in ${ads}, on every time span.` : `From ${ordinal(lo)} to ${ordinal(hi)} of 20 office fields for change in ${ads}, depending on how far back you look.`} 1st is strongest.`;
+  row.replaceChildren(...KEYS.map((k, i) => h('li', {}, h('b', { text: ordinal(ranks[i]) }), LENSES[k].label)));
 }
 function fourSection() {
-  const parts = [h('h2', {}), h('p', {}), h('div', { class: 'heads', role: 'group', 'aria-label': 'Rank by time span' }), h('div'), h('div', { class: 'legend' })];
+  const parts = [h('h2', {}), h('p', {}), h('ul', { class: 'heads' })];
   const el = h('section', { class: 'four', id: 'rank' }, parts);
   el.parts = parts; fourBox = el;
-  let w = 0;
-  new ResizeObserver(() => requestAnimationFrame(() => { if (Math.abs(parts[3].clientWidth - w) > 1) { w = parts[3].clientWidth; drawFour(); } })).observe(parts[3]);
   return el;
 }
 
@@ -459,22 +439,23 @@ function headToHead(a, b) {
     box.replaceChildren(h('table', { class: 'h2h' },
       h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, h('i', { style: 'background:var(--c-sel)' }), FIELD[a].short), h('th', {}, h('i', { style: 'background:var(--accent)' }), 'Yours'))),
       h('tbody', {}, data.map(([label, x, y, fmt]) => h('tr', {}, h('td', { text: label }), cell(x, y, fmt), cell(y, x, fmt))))),
-      h('p', { class: 'small', text: `*From ${C.full() ? `${C.num(C.full().employers)} employers` : `${MK.openings.answered} mostly tech employers`}. This compares demand only. We have no data on whether your skills carry across.` }));
+      h('p', { class: 'small', text: `*From ${C.full() ? `${C.num(C.full().employers)} employers across all 20 fields` : `${MK.openings.answered} mostly tech employers`}. This compares demand only. We have no data on whether your skills carry across.` }));
   });
   return box;
 }
 function rolesSection(slug) {
-  const sc = state(), sec = h('section', { class: 'sec', id: 'roles' });
+  const sec = h('section', { class: 'sec', id: 'roles' });
   const heading = () => h('h3', { text: 'Jobs', 'data-f': 'roles-title', tabindex: '-1' });
   /* follows the place chosen above the list */
   const wider = place => {
-    const x = C.searchLinks(slug, place, sc);
+    const x = C.searchLinks(slug, place, state());
     const to = (site, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: site, 'data-f': `roles-${site.toLowerCase()}`, 'aria-label': `Search ${site} for ${x.what} jobs, ${x.where} (opens in a new tab)` });
     return h('p', { class: 'wider' }, `Search \u201c${x.what}\u201d jobs:`, h('span', {}, to('Indeed', x.indeed), to('LinkedIn', x.linkedin)));
   };
   const draw = () => keepFocus(sec, fill);
   const filters = () => ({ state: state(), level: ui.level, days: ui.days });
-  const count = place => C.search(C.openings(slug, { place, ...filters() }), ui.find).length;
+  const titledOnly = list => ui.title ? list.filter(r => C.titled(r, ui.title)) : list;
+  const count = place => titledOnly(C.search(C.openings(slug, { place, ...filters() }), ui.find)).length;
   const spoken = () => C.announce(`${C.plural(count(ui.place), 'job')} listed`);
   let tabs = [];
   const choice = (key, label, options) => {
@@ -487,6 +468,9 @@ function rolesSection(slug) {
   let typing = 0;
   const find = h('input', { type: 'search', class: 'find', 'data-f': 'roles-find', value: ui.find, placeholder: 'Job title, employer or city', 'aria-label': 'Search these roles', autocomplete: 'off',
     oninput: () => { clearTimeout(typing); typing = setTimeout(() => { ui.find = find.value.trim(); ui.more = 0; keepFocus(listBox, drawList); }, 200); } });
+  /* job-title shortcuts: made once, so a tapped one keeps keyboard focus while the list redraws */
+  const chips = C.TITLES[slug].map(words => [words, h('button', { type: 'button', class: 'chip', 'data-f': `roles-pick-${words}`, onclick: () => { ui.title = ui.title === words ? '' : words; ui.more = 0; drawList(); spoken(); } }, `${words} `, h('b', {}))]);
+  const picks = h('div', { class: 'chips picks', role: 'group', 'aria-label': 'Job titles' }, chips.map(c => c[1]));
   const item = r => {
     const how = { state: ui.place === 'state' || ui.place === 'wide' ? state() : '', find: ui.find };
     const text = [h('b', { text: r.title }), h('span', { text: `${r.company}, ${C.placeText(r.loc, how)}, ${C.ago(r.date)}` })];
@@ -498,7 +482,13 @@ function rolesSection(slug) {
           h('summary', { text: `${C.num(elsewhere.length - 2)} more` })) : null) : null);   /* the links are made when opened: some roles have hundreds */
   };
   function drawList() {
-    const sc = state(), every = C.openings(slug, { place: ui.place, ...filters() }), found = C.spread(C.search(every, ui.find));
+    const sc = state(), every = C.openings(slug, { place: ui.place, ...filters() }), searched = C.search(every, ui.find), found = C.spread(titledOnly(searched));
+    chips.forEach(([words, button]) => {
+      const n = searched.filter(r => C.titled(r, words)).length;
+      button.lastChild.textContent = C.num(n);
+      button.setAttribute('aria-pressed', String(ui.title === words));
+      button.hidden = !n && ui.title !== words;
+    });
     const shown = ui.more || 3, step = shown < 30 ? 30 : shown + 30;
     const narrowed = ui.level !== 'any' || ui.days !== 30;
     const wide = ui.place === 'state' ? count('wide') : 0;
@@ -511,13 +501,13 @@ function rolesSection(slug) {
       C.announce(`${C.num(Math.min(step, found.length))} of ${C.num(found.length)} shown`);
     };
     tabs.forEach(([place, label, button]) => { button.textContent = `${label} ${C.num(count(place))}`; });
-    const none = ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
+    const none = ui.title ? `No \u201c${ui.title}\u201d titles here. Tap the title again to clear it.` : ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
       : wide ? `None names ${C.stateName(sc)} among fewer than 5 states this month. The button below shows those that list it among 5 or more.`
       : ui.place === 'state' ? `None of the tracked employers posted one in ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.';
     listBox.replaceChildren(...[
       ui.place === 'wide' ? h('p', { class: 'small' }, `Listed in 5 or more states, ${C.stateName(sc)} among them.`) : null,
       ui.place === 'wide' ? go('state', `Back to the ${C.stateName(sc)} list`) : null,
-      ui.find ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
+      ui.find || ui.title ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
       found.length ? h('ul', { class: 'roles' }, found.slice(0, shown).map(item)) : h('p', { class: 'empty', text: none }),
       found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: `Show more (${C.num(found.length - shown)} left)`, onclick: reveal }) : null,
       shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; drawList(); land(sec.querySelector('[data-f=roles-title]')); } }) : null,
@@ -532,15 +522,17 @@ function rolesSection(slug) {
         : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }), wider('all'));
     }
     const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']], all = C.full();
+    const chosen = h('select', { 'data-f': 'roles-state', 'aria-label': 'Your state', onchange: () => { ui.more = 0; setState(chosen.value, chosen.value ? 'state' : 'all'); spoken(); } }, stateOptions(sc ? 'No state' : 'Add your state'));
+    chosen.value = has(MK.states, sc) ? sc : '';
     tabs = places.map(([p, label]) => [p, label, h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), onclick: () => { ui.place = p; ui.more = 0; draw(); spoken(); } })]);
     drawList();
-    sec.replaceChildren(heading(),
+    sec.replaceChildren(h('div', { class: 'pick-head' }, heading(), chosen),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, tabs.map(t => t[2])),
       h('div', { class: 'filters' },
         choice('level', 'Level', [['any', 'Any level'], ['early', 'Intern or entry'], ['mid', 'Mid or senior'], ['lead', 'Lead and above']]),
         choice('days', 'Posted', [['30', 'Past 30 days'], ['14', 'Past 2 weeks']])),
-      find, listBox, wider(ui.place),
-      h('p', { class: 'small' }, `From ${all ? `${C.num(all.employers)} employers` : `${MK.openings.answered} mostly tech employers`}, not your whole local market. `, about()));
+      find, picks, listBox, wider(ui.place),
+      h('p', { class: 'small' }, `From ${all ? `${C.num(all.employers)} employers across all 20 fields` : `${MK.openings.answered} mostly tech employers`}, not your whole local market. `, about()));
   }
   withRoles([slug], sec, draw);
   return sec;
@@ -574,11 +566,11 @@ function payLine(slug) {
   const when = new Date(`${mon} 1, 20${yy}`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   return h('p', { class: 'pay' }, 'Pay advertised in job ads: ', h('b', { text: pct(wage, 1) }), ` over a year, to ${when}.`);
 }
+const stateOptions = first => [h('option', { value: '', text: first }), ...Object.entries(MK.states).sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => h('option', { value, text }))];
 /* what people in this kind of work earn now; BLS counts people in work, not offers in ads */
 function paySection(slug) {
   const sec = h('section', { class: 'sec', id: 'pay' }), code = has(MK.states, state()) ? state() : '';
-  const where = h('select', { 'data-f': 'pay-state', 'aria-label': 'Show pay for', onchange: () => setState(where.value) },
-    h('option', { value: '', text: 'All US' }), Object.entries(MK.states).sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => h('option', { value, text })));
+  const where = h('select', { 'data-f': 'pay-state', 'aria-label': 'Show pay for', onchange: () => setState(where.value) }, stateOptions('All US'));
   where.value = code;
   /* in a state view each figure is that state's, with the US typical under it */
   const row = (r, name, cls, place) => {
@@ -590,12 +582,11 @@ function paySection(slug) {
   };
   const caption = d => {
     const name = C.stateName(code);
-    return [d.place ? `A year in ${d.place}, ${d.month} ${d.year}.` : `A year, across the US, ${d.month} ${d.year}.`,
-      'Typical is the middle earner.',
-      d.place && d.rows.some(r => !r.local) ? `BLS publishes no ${d.place} figure for ${d.rows.filter(r => !r.local).map(r => r.name).join(' or ')}.` : '',
+    return [`Yearly pay, ${d.place || 'US'}, ${d.month} ${d.year}.`,
+      d.place && d.rows.some(r => !r.local) ? `No ${d.place} figure for ${d.rows.filter(r => !r.local).map(r => r.name).join(' or ')}.` : '',
       code && !d.place ? (C.statePayState(code) === 'loading' ? `Loading ${name} figures\u2026` : `${name} figures aren\u2019t available.`) : '',
-      d.note,
-      'Government figures for the closest job titles: not starting pay, and not what ads offer.'].filter(Boolean).join(' ');
+      'Closest government job titles, not starting or advertised pay.',
+      d.note].filter(Boolean).join(' ');
   };
   const draw = () => {
     const d = C.payFor(slug, code);
@@ -607,7 +598,7 @@ function paySection(slug) {
       h('p', { class: 'small' }, h('a', { href: 'https://www.bls.gov/oes/', target: '_blank', rel: 'noopener', 'data-f': 'pay-source', text: 'Bureau of Labor Statistics' }),
         d.place && d.placeRetrieved !== d.retrieved ? `, US figures retrieved ${fullDate(d.retrieved)} and ${d.place} figures ${fullDate(d.placeRetrieved)}` : `, retrieved ${fullDate(d.retrieved)}`,
         `. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.`)];
-    keepFocus(sec, () => sec.replaceChildren(...[h('div', { class: 'pay-head' }, h('h3', { text: 'Pay for similar titles' }), where), body, payLine(slug)].flat().filter(Boolean)));
+    keepFocus(sec, () => sec.replaceChildren(...[h('div', { class: 'pick-head' }, h('h3', { text: 'Pay for similar titles' }), where), body, payLine(slug)].flat().filter(Boolean)));
   };
   draw();
   const waiting = [C.payState() === 'ready' ? null : C.loadPay(), !code || C.statePayState(code) === 'ready' ? null : C.loadStatePay(code)].filter(Boolean);
@@ -616,9 +607,11 @@ function paySection(slug) {
 }
 /* the chosen state feeds the header, the opening, the suggestions and the pay table. They are redrawn in
    place, so an open panel stays open. */
-function setState(code) {
+function setState(code, place) {
   st.set({ state: code });
-  if (ui.place === 'state' || ui.place === 'wide') ui.place = 'all';
+  /* the list follows the state chosen anywhere on the page, unless you are looking at remote roles */
+  if (place) ui.place = place;
+  else if (ui.place !== 'remote') ui.place = home();
   chrome(); drawOpening(); drawFour(); drawSide();
 }
 function drawSide() {
@@ -670,7 +663,7 @@ function render() {
 
 /* say so when the figures are older than they should be: the refresh runs twice a week */
 function staleNotice() {
-  const days = iso => Math.round((new Date(C.today() + 'T12:00:00') - new Date(iso.slice(0, 10) + 'T12:00:00')) / 864e5);
+  const days = iso => daysBetween(iso, C.today());
   if (days(MK.meta.built) <= 8 && days(MK.meta.through) <= 45) return;
   const el = byId('stale');
   el.textContent = `These figures haven\u2019t updated as expected. They were last refreshed ${fullDate(MK.meta.built)}, and the job-ad data runs to ${fullDate(MK.meta.through)}.`;

@@ -78,8 +78,8 @@ FIELDS = {
 }
 # said under a field's table where a common job title has no government title of its own
 NOTES = {
-    "data": "The government has no separate \u201cdata analyst\u201d title, so analysts are counted under several titles.",
-    "pm": "The government has no separate \u201cproduct manager\u201d title.",
+    "data": "There is no separate \u201cdata analyst\u201d title.",
+    "pm": "There is no separate \u201cproduct manager\u201d title.",
 }
 MEASURES = {"jobs": "01", "p25": "12", "median": "13", "p75": "14"}
 

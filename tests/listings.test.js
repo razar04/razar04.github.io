@@ -115,10 +115,9 @@ test('"none in your state" never hides an ad that lists the state among many', a
   const rows = [ad('Junior Analyst', 'DE, NJ, NY, PA, MD', ['de', 'md', 'nj', 'ny', 'pa'], 0, '2026-12-27', 1)];
   const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
   await C.loadRoles('data');
-  for (const stage of ['grad', 'looking']) for (const a of C.actions('data', { state: 'de', stage }).filter(a => ['early', 'fresh', 'near'].includes(a.id))) {
-    assert.match(a.why, /1 role lists it among 5 or more/, a.id);
-    assert.deepStrictEqual(a.go.filter(g => g.want.place === 'wide').length, 1, a.id);
-  }
+  const early = C.actions('data', { state: 'de', stage: 'grad' }).find(a => a.id === 'early');
+  assert.match(early.why, /1 role lists it among 5 or more/);
+  assert.strictEqual(early.go.filter(g => g.want.place === 'wide').length, 1);
 });
 
 test('every checklist step that opens the job list states the number that opens', async () => {
@@ -129,8 +128,8 @@ test('every checklist step that opens the job list states the number that opens'
     for (const state of ['', ...Object.keys(MK.states)]) for (const [stage] of C.STAGES) for (const a of C.actions(slug, { state, stage })) {
       for (const { label, want, board } of a.go || []) {
         if (board) continue;
-        const found = filter => C.search(C.openings(slug, { ...filter, state }), want.find || '').length;
-        const opens = found(want) || (want.find && want.place === 'state' ? found({ ...want, place: 'all' }) : 0);   /* as the page does */
+        const found = filter => C.openings(slug, { ...filter, state }).filter(r => !want.title || C.titled(r, want.title)).length;
+        const opens = found(want) || (want.title && want.place === 'state' ? found({ ...want, place: 'all' }) : 0);   /* as the page does */
         const where = `${slug} ${state || 'US'} ${a.id} "${label}"`;
         assert.ok(opens > 0, `${where} opens an empty list`);
         const said = a.title.match(/[\d,]+(?= (newest|early-career) role| role)/);
@@ -140,6 +139,36 @@ test('every checklist step that opens the job list states the number that opens'
     }
   }
   assert.ok(steps > 1000, `only ${steps} steps checked`);
+});
+
+test('title shortcuts match the job title only, and every field has some', async () => {
+  const rows = [ad('Senior Data Analyst', 'Newark, NJ', ['nj']), ['Data Analyst Co', 'Office Lead', 'Data Analyst Park, NJ', ['nj'], 0, '2026-12-27', 2, 'https://example.com/co']];
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  assert.deepStrictEqual(C.openings('data').filter(r => C.titled(r, 'data analyst')).map(r => r.title), ['Senior Data Analyst']);
+  for (const slug of C.SLUGS) {
+    const words = C.TITLES[slug];
+    assert.ok(words && words.length >= 4, `${slug} has too few shortcuts`);
+    for (const w of words) assert.strictEqual(w, w.toLowerCase().trim(), `${slug}: "${w}" would never match`);
+    assert.strictEqual(new Set(words).size, words.length, `${slug} repeats a shortcut`);
+  }
+});
+
+test('the checklist has no step that only reopens the list, and no referral ratio', async () => {
+  const { MK, C } = load();
+  const ratio = String(Math.round(MK.reports.applications.per_hire.Referral));
+  for (const slug of C.SLUGS) {
+    await C.loadRoles(slug);
+    for (const state of ['', 'nj']) for (const [stage] of C.STAGES) {
+      const steps = C.actions(slug, { state, stage });
+      assert.ok(steps.length >= 3 && steps.every(Boolean), `${slug} ${stage}: ${steps.length} steps`);
+      assert.ok(!steps.some(a => a.id === 'fresh' || a.id === 'near'), `${slug} ${stage}`);
+      const referral = steps.find(a => a.id === 'referral');
+      if (referral) assert.ok(!referral.why.includes(ratio) && !referral.note, referral.why);
+      const titles = steps.find(a => a.id === 'titles');
+      if (titles) assert.ok(!titles.note, titles.note);
+    }
+  }
 });
 
 test('a long list of places is shortened on screen, with what matched shown first', () => {

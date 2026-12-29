@@ -215,6 +215,8 @@ const method = { id: 'method', title: 'About the data', short: 'About the data',
     title('Pay'), items('', [
       'From the Bureau of Labor Statistics\u2019 yearly survey of employers, matched to each field by the closest government job titles. City pay can differ from the state\u2019s.',
       'It covers people in work at every level of experience: not starting pay, and not pay offered in ads.',
+      '\u201cTypical\u201d is the middle earner: half earn more and half earn less.',
+      'The government has no separate data analyst or product manager title, so the closest titles are shown. A title with no published figure for your state is left out of the table.',
     ]),
     title('What changed from the earlier dashboard'),
     h('p', { text: 'The earlier dashboard compared all job ads in the latest week with the same week a year before. This page counts new ads, which show what employers are posting now, and averages 8 weeks. So a field\u2019s figure can differ from what you saw before, and some change direction. The \u201cAll ads\u201d switch on the comparison list is closest to the old measure.' }),
