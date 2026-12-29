@@ -89,15 +89,16 @@ function withRoles(slugs, el, draw) {
 
 /* ---------- choosing ---------- */
 function choose(slug, stateCode) {
+  const remote = slug === mine() && ui.place === 'remote';   /* only the state changed: stay on remote roles */
   st.set({ field: slug, ...(stateCode === undefined ? {} : { state: stateCode }), compare: extras().filter(x => x !== slug) });
   st.set({ last: { ...st.get().last, field: slug } });
   startView = false;
-  showField();
+  showField(remote ? 'remote' : undefined);
   track();
 }
 /* draws the page again, from the top, for the field you are now on */
-function showField() {
-  ui.sel = mine() || 'all'; Object.assign(ui, UNFILTERED, { place: home() });
+function showField(place) {
+  ui.sel = mine() || 'all'; Object.assign(ui, UNFILTERED, { place: place || home() });
   render(); window.scrollTo({ top: 0, behavior: 'instant' }); side.scrollTop = 0;
   land(openBox.querySelector('h1'));
 }
@@ -503,7 +504,8 @@ function rolesSection(slug) {
       C.announce(`${C.num(Math.min(step, found.length))} of ${C.num(found.length)} shown`);
     };
     tabs.forEach(([place, label, button]) => { button.textContent = `${label} ${C.num(count(place))}`; });
-    const none = acrossUS ? `Nothing in ${C.stateName(sc)} matches.` : ui.title ? `No \u201c${ui.title}\u201d titles here. Tap the title again to clear it.` : ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
+    const none = wide && (ui.title || ui.find) ? `None that matches names ${C.stateName(sc)} among fewer than 5 states. The button below shows those that list it among 5 or more.`
+      : acrossUS ? `Nothing in ${C.stateName(sc)} matches.` : ui.title ? `No \u201c${ui.title}\u201d titles here. Tap the title again to clear it.` : ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
       : wide ? `None names ${C.stateName(sc)} among fewer than 5 states this month. The button below shows those that list it among 5 or more.`
       : ui.place === 'state' ? `None of the tracked employers posted one in ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.';
     listBox.replaceChildren(...[
@@ -511,10 +513,10 @@ function rolesSection(slug) {
       ui.place === 'wide' ? go('state', `Back to the ${C.stateName(sc)} list`) : null,
       ui.find || ui.title ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
       found.length ? h('ul', { class: 'roles' }, found.slice(0, shown).map(item)) : h('p', { class: 'empty', text: none }),
-      acrossUS ? go('all', `See ${C.num(acrossUS)} across the US`) : null,
       found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: `Show more (${C.num(found.length - shown)} left)`, onclick: reveal }) : null,
       shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; drawList(); land(sec.querySelector('[data-f=roles-title]')); } }) : null,
-      wide ? go('wide', `Also ${C.plural(wide, 'job')} listed in 5 or more states, ${C.stateName(sc)} included`) : null].filter(Boolean));
+      wide ? go('wide', `Also ${C.plural(wide, 'job')} listed in 5 or more states, ${C.stateName(sc)} included`) : null,
+      acrossUS ? go('all', `See ${C.num(acrossUS)} across the US`) : null].filter(Boolean));
   }
   function fill() {
     const sc = state(), status = C.rolesState(slug);
