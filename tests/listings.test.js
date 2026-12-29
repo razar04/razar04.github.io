@@ -146,6 +146,12 @@ test('title shortcuts match the job title only, and every field has some', async
   const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
   await C.loadRoles('data');
   assert.deepStrictEqual(C.openings('data').filter(r => C.titled(r, 'data analyst')).map(r => r.title), ['Senior Data Analyst']);
+  const hit = (title, words) => C.titled({ title }, words);
+  for (const [title, words] of [['Sr. Full-Stack Developer', 'full stack'], ['Fullstack Engineer', 'full stack'], ['Helpdesk Technician', 'help desk'], ['Back-End Engineer', 'backend'],
+    ['Systems Administrator II', 'system administrator'], ['Claims Adjustor', 'adjuster'], ['Financial Adviser', 'financial advisor'], ['Associate (Data Analyst)', 'data analyst'], ['FP&A Manager', 'fp&a']])
+    assert.ok(hit(title, words), `"${words}" misses "${title}"`);
+  for (const [title, words] of [['Remarketing Manager', 'marketing manager'], ['Senior Underwriter', 'writer'], ['Creditor Rights Associate', 'editor']])
+    assert.ok(!hit(title, words), `"${words}" matches "${title}"`);
   for (const slug of C.SLUGS) {
     const words = C.TITLES[slug];
     assert.ok(words && words.length >= 4, `${slug} has too few shortcuts`);

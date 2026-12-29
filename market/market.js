@@ -271,7 +271,7 @@ function jobsButton() {
     const here = ready && sc ? C.openings(f, { place: 'state', state: sc }).length : 0, total = ready ? C.openings(f).length : 0;
     const apart = ready && sc && !here ? C.openings(f, { place: 'wide', state: sc }).length : 0;
     el.replaceChildren(...[
-      h('button', { type: 'button', class: 'wide', text: here ? `See ${C.plural(here, 'job')} in ${C.stateName(sc)}` : total ? `See ${C.plural(total, 'job')}` : 'See open jobs', onclick: () => jump('jobs', here ? { place: 'state' } : {}) }),
+      h('button', { type: 'button', class: 'wide', text: here ? `See ${C.plural(here, 'job')} in ${C.stateName(sc)}` : total ? `See ${C.plural(total, 'job')}` : 'See open jobs', onclick: () => jump('jobs', here ? { place: 'state' } : total ? { place: 'all' } : {}) }),   /* the list the button counted */
       !sc ? h('button', { type: 'button', class: 'more', text: 'Add your state to see jobs near you', onclick: pick })
         : ready && !here ? h('p', { class: 'small', text: apart ? `None names ${C.stateName(sc)} among fewer than 5 states this month.` : `None in ${C.stateName(sc)} from tracked employers this month.` }) : null,
       apart ? h('button', { type: 'button', class: 'more', text: `See ${C.plural(apart, 'job')} listing it among 5 or more states`, onclick: () => jump('jobs', { place: 'wide' }) }) : null].filter(Boolean));
@@ -467,9 +467,9 @@ function rolesSection(slug) {
   const listBox = h('div');
   let typing = 0;
   const find = h('input', { type: 'search', class: 'find', 'data-f': 'roles-find', value: ui.find, placeholder: 'Job title, employer or city', 'aria-label': 'Search these roles', autocomplete: 'off',
-    oninput: () => { clearTimeout(typing); typing = setTimeout(() => { ui.find = find.value.trim(); ui.more = 0; keepFocus(listBox, drawList); }, 200); } });
+    oninput: () => { clearTimeout(typing); typing = setTimeout(() => { if (!find.isConnected) return; ui.find = find.value.trim(); ui.more = 0; keepFocus(listBox, drawList); }, 200); } });   /* not for a list since replaced */
   /* job-title shortcuts: made once, so a tapped one keeps keyboard focus while the list redraws */
-  const chips = C.TITLES[slug].map(words => [words, h('button', { type: 'button', class: 'chip', 'data-f': `roles-pick-${words}`, onclick: () => { ui.title = ui.title === words ? '' : words; ui.more = 0; drawList(); spoken(); } }, `${words} `, h('b', {}))]);
+  const chips = C.TITLES[slug].map(words => [words, h('button', { type: 'button', class: 'chip', 'data-f': `roles-pick-${words}`, onclick: e => { const button = e.currentTarget; ui.title = ui.title === words ? '' : words; ui.more = 0; drawList(); if (button.hidden) find.focus({ preventScroll: true }); spoken(); } }, `${words} `, h('b', {}))]);
   const picks = h('div', { class: 'chips picks', role: 'group', 'aria-label': 'Job titles' }, chips.map(c => c[1]));
   const item = r => {
     const how = { state: ui.place === 'state' || ui.place === 'wide' ? state() : '', find: ui.find };
@@ -492,6 +492,8 @@ function rolesSection(slug) {
     const shown = ui.more || 3, step = shown < 30 ? 30 : shown + 30;
     const narrowed = ui.level !== 'any' || ui.days !== 30;
     const wide = ui.place === 'state' ? count('wide') : 0;
+    /* a search or title with nothing in your state may well have matches elsewhere */
+    const acrossUS = (ui.find || ui.title) && ui.place === 'state' && !found.length ? count('all') : 0;
     const go = (place, text) => h('button', { type: 'button', class: 'more', 'data-f': `roles-to-${place}`, text, onclick: () => { ui.place = place; ui.more = 0; draw(); land(sec.querySelector('[data-f=roles-title]')); spoken(); } });
     /* the newly shown rows come next for the keyboard, not after them */
     const reveal = () => {
@@ -501,7 +503,7 @@ function rolesSection(slug) {
       C.announce(`${C.num(Math.min(step, found.length))} of ${C.num(found.length)} shown`);
     };
     tabs.forEach(([place, label, button]) => { button.textContent = `${label} ${C.num(count(place))}`; });
-    const none = ui.title ? `No \u201c${ui.title}\u201d titles here. Tap the title again to clear it.` : ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
+    const none = acrossUS ? `Nothing in ${C.stateName(sc)} matches.` : ui.title ? `No \u201c${ui.title}\u201d titles here. Tap the title again to clear it.` : ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
       : wide ? `None names ${C.stateName(sc)} among fewer than 5 states this month. The button below shows those that list it among 5 or more.`
       : ui.place === 'state' ? `None of the tracked employers posted one in ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.';
     listBox.replaceChildren(...[
@@ -509,6 +511,7 @@ function rolesSection(slug) {
       ui.place === 'wide' ? go('state', `Back to the ${C.stateName(sc)} list`) : null,
       ui.find || ui.title ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
       found.length ? h('ul', { class: 'roles' }, found.slice(0, shown).map(item)) : h('p', { class: 'empty', text: none }),
+      acrossUS ? go('all', `See ${C.num(acrossUS)} across the US`) : null,
       found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: `Show more (${C.num(found.length - shown)} left)`, onclick: reveal }) : null,
       shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; drawList(); land(sec.querySelector('[data-f=roles-title]')); } }) : null,
       wide ? go('wide', `Also ${C.plural(wide, 'job')} listed in 5 or more states, ${C.stateName(sc)} included`) : null].filter(Boolean));

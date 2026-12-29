@@ -293,7 +293,20 @@ const TITLES = {
   indeng: ['manufacturing engineer', 'quality engineer', 'process engineer', 'systems engineer'],
   civeng: ['civil engineer', 'structural engineer', 'safety', 'environmental health'],
 };
-const titled = (role, words) => role.title.toLowerCase().includes(words);
+/* one spelling per title: punctuation and hyphens become spaces, and the common variants are joined up */
+const spellings = new Map();
+function spelled(title) {
+  let t = spellings.get(title);
+  if (t === undefined) {
+    t = ` ${title.toLowerCase().replace(/[^a-z0-9&]+/g, ' ')}`
+      .replace(/ fullstack/g, ' full stack').replace(/ helpdesk/g, ' help desk').replace(/ back end/g, ' backend')
+      .replace(/ systems administrat/g, ' system administrat').replace(/ adviser/g, ' advisor').replace(/ adjustor/g, ' adjuster');
+    spellings.set(title, t);
+  }
+  return t;
+}
+/* the shortcut has to start a word: "marketing manager" is not "remarketing manager" */
+const titled = (role, words) => spelled(role.title).includes(` ${words}`);
 /* newest first, but no single employer fills the screen */
 function spread(list, max = 2) {
   const seen = {}, first = [], rest = [];
