@@ -245,13 +245,11 @@ function sinceStrip() {
   if (!f || !prior || prior.field !== f) return null;
   const el = h('section', { class: 'since', 'aria-label': 'Since your last visit' });
   withRoles([f], el, () => {
-    const x = C.since(f, prior, state()), b = x.before, n = x.now;
-    el.replaceChildren(...[
+    const x = C.since(f, prior, state());
+    el.replaceChildren(
       h('h2', { text: `Welcome back. Since ${date(x.last)}:` }),
       x.ready ? h('span', {}, h('b', { text: plural(x.roles, 'new listing') }), x.roles ? ` from ${plural(x.employers, 'tracked employer')}` : ' from tracked employers', x.capped ? ' in the last 60 days' : '')
-        : h('span', { text: C.rolesState(f) === 'failed' ? 'New listings didn\u2019t load' : 'Checking for new listings\u2026' }),
-      b ? h('span', {}, '3-month change ', h('b', { text: `${pct(b.q)} \u2192 ${pct(n.q)}` })) : h('span', { text: 'No new market data since then' }),
-      b ? h('span', {}, 'Rank for the year ', h('b', { text: b.rankYoy === n.rankYoy ? `still ${ordinal(n.rankYoy)}` : `${ordinal(b.rankYoy)} \u2192 ${ordinal(n.rankYoy)}` })) : null].filter(Boolean));
+        : h('span', { text: C.rolesState(f) === 'failed' ? 'New listings didn\u2019t load' : 'Checking for new listings\u2026' }));
   });
   return el;
 }
@@ -272,10 +270,12 @@ function jobsButton() {
   withRoles([f], el, () => {
     const sc = state(), ready = C.rolesState(f) === 'ready';
     const here = ready && sc ? C.openings(f, { place: 'state', state: sc }).length : 0, total = ready ? C.openings(f).length : 0;
+    const apart = ready && sc && !here ? C.openings(f, { place: 'wide', state: sc }).length : 0;
     el.replaceChildren(...[
       h('button', { type: 'button', class: 'wide', text: here ? `See ${C.plural(here, 'job')} in ${C.stateName(sc)}` : total ? `See ${C.plural(total, 'job')}` : 'See open jobs', onclick: () => jump('jobs', here ? { place: 'state' } : {}) }),
       !sc ? h('button', { type: 'button', class: 'more', text: 'Add your state to see jobs near you', onclick: pick })
-        : ready && !here ? h('p', { class: 'small', text: `None in ${C.stateName(sc)} from tracked employers this month.` }) : null].filter(Boolean));
+        : ready && !here ? h('p', { class: 'small', text: apart ? `None names ${C.stateName(sc)} among fewer than 5 states this month.` : `None in ${C.stateName(sc)} from tracked employers this month.` }) : null,
+      apart ? h('button', { type: 'button', class: 'more', text: `See ${C.plural(apart, 'job')} listing it among 5 or more states`, onclick: () => jump('jobs', { place: 'wide' }) }) : null].filter(Boolean));
   });
   return el;
 }
@@ -284,12 +284,14 @@ function moreFigures(f, v) {
   const m = C.metrics(f), all = C.metrics('all');
   const place = C.rank(f, 'new', 'yoy'), without = C.rank(f, 'new', 'yoy', true), names = CL.holidays(MK.dates, 'new');
   const holiday = `${names.join(' and ')} week${names.length > 1 ? 's' : ''}`;
+  const x = prior && prior.field === f ? C.since(f, prior, state()) : null, b = x && x.before;
   return h('details', { class: 'figs', open: ui.figures, ontoggle: e => { ui.figures = e.currentTarget.open; } },
     h('summary', { text: 'More figures' }),
     h('p', { class: 'you' }, v.longer, h('small', { text: [v.holiday, v.other, 'These are job ads, not your own chances.'].filter(Boolean).join(' ') })),
     h('ul', { class: 'answers' },
       answer('Where you stand', `${ordinal(place)} of 20 office fields`, `for the change in new job ads over the past year${without === place ? '' : `; ${ordinal(without)} without the ${holiday}`}`, 'stand'),
       answer('Past 3 months', `${pct(m.q)} new ads`, `all jobs ${pct(all.q)}${Math.round(m.without.q) === Math.round(m.q) ? '' : `; your field without the ${holiday}: ${pct(m.without.q)}`}`, 'recent')),
+    b ? h('p', { class: 'small', text: `Since your visit on ${date(x.last)}: 3-month change ${pct(b.q)} \u2192 ${pct(x.now.q)}; rank for the year ${b.rankYoy === x.now.rankYoy ? `still ${ordinal(x.now.rankYoy)}` : `${ordinal(b.rankYoy)} \u2192 ${ordinal(x.now.rankYoy)}`}.` }) : null,
     headline.el,
     h('p', { class: 'small' }, about()));
 }
@@ -472,9 +474,11 @@ function rolesSection(slug) {
   };
   const draw = () => keepFocus(sec, fill);
   const filters = () => ({ state: state(), level: ui.level, days: ui.days });
-  const count = place => C.openings(slug, { place, ...filters() }).length;
+  const count = place => C.search(C.openings(slug, { place, ...filters() }), ui.find).length;
+  const spoken = () => C.announce(`${C.plural(count(ui.place), 'job')} listed`);
+  let tabs = [];
   const choice = (key, label, options) => {
-    const el = h('select', { 'data-f': `roles-${key}`, 'aria-label': label, onchange: () => { ui[key] = key === 'days' ? +el.value : el.value; ui.more = 0; draw(); } }, options.map(([value, text]) => h('option', { value, text })));
+    const el = h('select', { 'data-f': `roles-${key}`, 'aria-label': label, onchange: () => { ui[key] = key === 'days' ? +el.value : el.value; ui.more = 0; draw(); spoken(); } }, options.map(([value, text]) => h('option', { value, text })));
     el.value = String(ui[key]);
     return el;
   };
@@ -498,16 +502,25 @@ function rolesSection(slug) {
     const shown = ui.more || 3, step = shown < 30 ? 30 : shown + 30;
     const narrowed = ui.level !== 'any' || ui.days !== 30;
     const wide = ui.place === 'state' ? count('wide') : 0;
-    const go = (place, text) => h('button', { type: 'button', class: 'more', 'data-f': `roles-to-${place}`, text, onclick: () => { ui.place = place; ui.more = 0; draw(); } });
+    const go = (place, text) => h('button', { type: 'button', class: 'more', 'data-f': `roles-to-${place}`, text, onclick: () => { ui.place = place; ui.more = 0; draw(); land(sec.querySelector('[data-f=roles-title]')); spoken(); } });
+    /* the newly shown rows come next for the keyboard, not after them */
+    const reveal = () => {
+      ui.more = step; drawList();
+      const row = listBox.querySelectorAll('ul.roles > li')[shown], link = row && row.querySelector('a');
+      if (link) link.focus({ preventScroll: true });
+      C.announce(`${C.num(Math.min(step, found.length))} of ${C.num(found.length)} shown`);
+    };
+    tabs.forEach(([place, label, button]) => { button.textContent = `${label} ${C.num(count(place))}`; });
     const none = ui.find ? 'Nothing matches. Try fewer or shorter words.' : narrowed ? 'None with these filters. Try any level or the past 30 days.'
+      : wide ? `None names ${C.stateName(sc)} among fewer than 5 states this month. The button below shows those that list it among 5 or more.`
       : ui.place === 'state' ? `None of the tracked employers posted one in ${C.stateName(sc)} this month. That is not your whole local market, so search ${C.stateName(sc)} employers directly too.` : 'None from tracked employers this month.';
     listBox.replaceChildren(...[
       ui.place === 'wide' ? h('p', { class: 'small' }, `Listed in 5 or more states, ${C.stateName(sc)} among them.`) : null,
-      ui.place === 'wide' ? go('state', `Back to ${C.stateName(sc)} only`) : null,
+      ui.place === 'wide' ? go('state', `Back to the ${C.stateName(sc)} list`) : null,
       ui.find ? h('p', { class: 'small', role: 'status', text: `${C.plural(found.length, 'role')} of ${C.num(every.length)} match.` }) : null,
       found.length ? h('ul', { class: 'roles' }, found.slice(0, shown).map(item)) : h('p', { class: 'empty', text: none }),
-      found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: found.length <= step ? `Show all ${C.num(found.length)}` : `Show more (${C.num(found.length - shown)} left)`, onclick: () => { ui.more = step; keepFocus(listBox, drawList); } }) : null,
-      shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; keepFocus(listBox, drawList); } }) : null,
+      found.length > shown ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-more', text: `Show more (${C.num(found.length - shown)} left)`, onclick: reveal }) : null,
+      shown > 3 ? h('button', { type: 'button', class: 'more', 'data-f': 'roles-less', text: 'Show fewer', onclick: () => { ui.more = 0; drawList(); land(sec.querySelector('[data-f=roles-title]')); } }) : null,
       wide ? go('wide', `Also ${C.plural(wide, 'job')} listed in 5 or more states, ${C.stateName(sc)} included`) : null].filter(Boolean));
   }
   function fill() {
@@ -519,9 +532,10 @@ function rolesSection(slug) {
         : h('p', { class: 'empty', role: 'status', text: 'Loading roles\u2026' }), wider('all'));
     }
     const places = [['all', 'US'], ...(sc ? [['state', sc.toUpperCase()]] : []), ['remote', 'Remote']], all = C.full();
+    tabs = places.map(([p, label]) => [p, label, h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), onclick: () => { ui.place = p; ui.more = 0; draw(); spoken(); } })]);
     drawList();
     sec.replaceChildren(heading(),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, places.map(([p, label]) => h('button', { type: 'button', 'data-f': `roles-place-${p}`, 'aria-pressed': String(ui.place === p), text: `${label} ${C.num(count(p))}`, onclick: () => { ui.place = p; ui.more = 0; draw(); } }))),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Where' }, tabs.map(t => t[2])),
       h('div', { class: 'filters' },
         choice('level', 'Level', [['any', 'Any level'], ['early', 'Intern or entry'], ['mid', 'Mid or senior'], ['lead', 'Lead and above']]),
         choice('days', 'Posted', [['30', 'Past 30 days'], ['14', 'Past 2 weeks']])),

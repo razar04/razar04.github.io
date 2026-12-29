@@ -9,9 +9,13 @@ const keyOf = (company, title) => company + '|' + title.toLowerCase();
 
 /* what the filter means, written out again here so the test doesn't lean on the code it checks */
 const FROM_HOME = /work\s*-?\s*(at|from)\s*-?\s*home|home[\s-]*(based|teleworker)|telecommut|telework|\bvirtual\b/i;
-function passes([, , loc, states, remote, date, level], { days, place, state, level: wanted }, today) {
-  const atHome = (states.length || /united states|\busa?\b/i.test(loc)) && loc.split(/[|;\u2022]| \/ /).some(p => FROM_HOME.test(p) && !/hybrid/i.test(p));
-  const where = { all: true, state: states.includes(state) && states.length < 5, wide: states.includes(state) && states.length >= 5, remote: remote === 1 || Boolean(atHome) }[place];
+function passes([, title, loc, states, remote, date, level], { days, place, state, level: wanted }, today) {
+  const us = states.length || /united states|\busa?\b/i.test(loc);
+  const atHome = us && (loc.split(/[|;\u2022]| \/ /).some(p => FROM_HOME.test(p) && !/hybrid/i.test(p)) || (/work(ing)?[\s-]*(at|from)[\s-]*home/i.test(title) && !/hybrid/i.test(title + loc)));
+  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid/gi, '');
+  const hybrid = said !== loc || /hybrid/i.test(loc) || /(^|[([|,\/\u2013\u2014-])\s*hybrid\s*($|[()\]|,\/\u2013\u2014-])/i.test(title);
+  const isRemote = Boolean(atHome) || (remote === 1 && !(hybrid && !/\bremote\b/i.test(said) && !FROM_HOME.test(said)));
+  const where = { all: true, state: states.includes(state) && states.length < 5, wide: states.includes(state) && states.length >= 5, remote: isRemote }[place];
   return Math.round((Date.parse(today) - Date.parse(date)) / DAY) <= days && LEVEL[wanted](level) && where;
 }
 
@@ -93,6 +97,28 @@ test('work-from-home wording counts as remote; a head office, hybrid or an unnam
   assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), [...yes].sort());
 });
 
+test('hybrid and remote-friendly ads are not remote unless the place also says remote; a title can say work from home', async () => {
+  const flagged = (title, loc) => ['Acme', title, loc, ['co'], 1, '2026-12-27', 2, `https://example.com/${encodeURIComponent(title + loc)}`];
+  const rows = [
+    flagged('A', 'Hybrid - Denver'), flagged('A2', 'Hybrid Remote , Denver, CO'), flagged('B', 'Denver, CO (Hybrid)'), flagged('C', 'Remote-Friendly, Denver, CO'), flagged('D (Hybrid)', 'Denver, CO'),
+    flagged('E', 'Hybrid - Denver | Remote - US'), flagged('F', 'Hybrid/Remote, CO'), flagged('G Hybrid Cloud Engineer', 'Denver, CO'), flagged('H - Hybrid', 'Remote - CO'),
+    ad('Work From Home Sales', 'Denver, CO', ['co']), ad('Work From Home - Hybrid', 'Denver, CO', ['co']), ad('Virtual Assistant', 'Denver, CO', ['co']),
+  ];
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  assert.deepStrictEqual(C.openings('data', { place: 'remote' }).map(r => r.title).sort(), ['E', 'F', 'G Hybrid Cloud Engineer', 'H - Hybrid', 'Work From Home Sales']);
+});
+
+test('"none in your state" never hides an ad that lists the state among many', async () => {
+  const rows = [ad('Junior Analyst', 'DE, NJ, NY, PA, MD', ['de', 'md', 'nj', 'ny', 'pa'], 0, '2026-12-27', 1)];
+  const { C } = load({ listings: () => ({ rows }), today: '2026-12-28' });
+  await C.loadRoles('data');
+  for (const stage of ['grad', 'looking']) for (const a of C.actions('data', { state: 'de', stage }).filter(a => ['early', 'fresh', 'near'].includes(a.id))) {
+    assert.match(a.why, /1 role lists it among 5 or more/, a.id);
+    assert.deepStrictEqual(a.go.filter(g => g.want.place === 'wide').length, 1, a.id);
+  }
+});
+
 test('every checklist step that opens the job list states the number that opens', async () => {
   const { MK, C } = load();
   let steps = 0;
@@ -101,9 +127,10 @@ test('every checklist step that opens the job list states the number that opens'
     for (const state of ['', ...Object.keys(MK.states)]) for (const [stage] of C.STAGES) for (const a of C.actions(slug, { state, stage })) {
       for (const { label, want, board } of a.go || []) {
         if (board) continue;
-        const opens = C.search(C.openings(slug, { ...want, state }), want.find || '').length;
+        const found = filter => C.search(C.openings(slug, { ...filter, state }), want.find || '').length;
+        const opens = found(want) || (want.find && want.place === 'state' ? found({ ...want, place: 'all' }) : 0);   /* as the page does */
         const where = `${slug} ${state || 'US'} ${a.id} "${label}"`;
-        if (!want.find) assert.ok(opens > 0, `${where} opens an empty list`);
+        assert.ok(opens > 0, `${where} opens an empty list`);
         const said = a.title.match(/[\d,]+(?= (newest|early-career) role| role)/);
         if (said && label === 'See them') assert.strictEqual(+said[0].replace(/,/g, ''), opens, where);
         steps++;

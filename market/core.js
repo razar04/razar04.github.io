@@ -165,10 +165,20 @@ const age = iso => {
   return ages.get(key);
 };
 const ago = iso => { const d = age(iso); return d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
-/* Remote is what the collector marked, or work-from-home wording on a US ad. Not "Home Office", which is a head office. */
+/* Remote means fully remote: what the collector marked, or work-from-home wording on a US ad. Hybrid and
+   "remote-friendly" don't count unless the location also says remote. "Home Office" is a head office, not this. */
 const AT_HOME = /work[\s-]*(?:at|from)[\s-]*home|\bhome[\s-]*(?:based|tele\w+)|telecommut|\btele[\s-]*work|\bvirtual\b(?![\s-]*reality)/i;
-const atHome = (loc, states) => (states.length > 0 || /\b(?:us|usa|united states)\b/i.test(loc)) && loc.split(PLACE_BREAK).some(p => AT_HOME.test(p) && !/hybrid/i.test(p));
-const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote: atHome(loc, states) ? 1 : remote, date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
+const HOME_TITLE = /work(?:ing)?[\s-]*(?:at|from)[\s-]*home/i;   /* in a title only the whole phrase: "virtual" or "home-based" can name the work */
+const HYBRID_TITLE = /(?:^|[(\[|,\/\u2013\u2014-])\s*hybrid\s*(?:$|[()\]|,\/\u2013\u2014-])/i;   /* "(Hybrid)", not "Hybrid Cloud Engineer" */
+function remoteness(title, loc, states, flag) {
+  const us = states.length > 0 || /\b(?:us|usa|united states)\b/i.test(loc);
+  if (us && (loc.split(PLACE_BREAK).some(p => AT_HOME.test(p) && !/hybrid/i.test(p)) || (HOME_TITLE.test(title) && !/hybrid/i.test(`${title} ${loc}`)))) return 1;
+  if (flag !== 1) return flag;
+  const said = loc.replace(/remote[\s-]*friendly|hybrid[\s-]*remote|remote[\s-]*hybrid/gi, '');   /* "Hybrid Remote" is one ATS's word for hybrid */
+  const hybrid = said !== loc || /hybrid/i.test(loc) || HYBRID_TITLE.test(title);
+  return hybrid && !/\bremote\b/i.test(said) && !AT_HOME.test(said) ? 0 : flag;
+}
+const toRole = ([company, title, loc, states, remote, posted, lv, url]) => ({ company, title, loc, states, remote: remoteness(title, loc, states, remote), date: posted, lv, level: MK.openings.levels[lv], url: /^https?:\/\//.test(url) ? url : null });
 const LEVELS = { any: () => true, early: l => l <= 1, mid: l => l === 2 || l === 3, lead: l => l >= 4 };
 /* A state list holds ads that name the state among a few. One naming WIDE states or more is a national or
    many-office ad, so it is listed apart ('wide') and doesn't pass for a local one. */
@@ -273,24 +283,29 @@ function actions(slug, { state = '', stage = 'looking' } = {}) {
   const c = counts(slug, state);
   /* a step counts in the chosen state, and offers the US list when the state has none */
   const here = state ? { place: 'state' } : {}, inSt = state ? ` in ${st}` : '';
-  const tally = filter => ({ n: openings(slug, { ...filter, ...here, state }).length, us: openings(slug, filter).length });
-  const fresh = tally({ days: 14 }), early = tally({ level: 'early' });
-  const see = (t, filter) => !ready ? [] : t.n ? [{ label: 'See them', want: { ...filter, ...here } }] : t.us ? [{ label: `See ${num(t.us)} across the US`, want: filter }] : [];
+  const tally = filter => ({ n: openings(slug, { ...filter, ...here, state }).length, wide: state ? openings(slug, { ...filter, place: 'wide', state }).length : 0, us: openings(slug, filter).length });
+  const fresh = tally({ days: 14 }), early = tally({ level: 'early' }), local = tally({});
+  const apart = (n, filter) => n ? [{ label: `See ${num(n)} listed in 5 or more states`, want: { ...filter, place: 'wide' } }] : [];
+  const see = (t, filter) => !ready ? [] : t.n ? [{ label: 'See them', want: { ...filter, ...here } }]
+    : [...apart(t.wide, filter), ...(t.us ? [{ label: `See ${num(t.us)} across the US`, want: filter }] : [])];
+  /* "none here" must not hide the ads that name the state among many */
+  const none = (t, what, plain) => t.wide ? `No ${what} names ${st} among fewer than 5 states. ${plural(t.wide, 'role')} ${t.wide === 1 ? 'lists' : 'list'} it among 5 or more.` : plain;
   const titles = (o.titles[slug] || []).slice(0, 4), by = A.source.split(',')[0];
+  const named = ready ? titles.filter(t => search(openings(slug), t).length) : [];
   const L = MK.layoffs, year = L.report.slice(-4), cuts = Math.round((L.ytd / L.prev_ytd - 1) * 100);
   const gov = L.industries.find(x => x.name === 'Government'), mostlyGov = gov && cuts < 0 && gov.prev - gov.ytd > (L.prev_ytd - L.ytd) / 2;
   const list = {
     referral: { id: 'referral', verb: 'Ask', title: 'Ask two people for a referral', why: `One hire took about ${Math.round(A.per_hire.Referral)} referred applications, against ${Math.round(A.per_hire['Job board'])} from job boards.`, note: `Referred people may also be closer matches, so not all of that gap is the referral. Source: ${by}, ${A.period}.`, cta: 'Copy a message', copy: `Hi [name], I'm exploring ${f.name} roles and saw [company] is hiring a [job title]. Would you be open to referring me, or telling me a bit about the team? I can send a short summary of my background so it's easy to forward. Thank you!` },
-    titles: { id: 'titles', verb: 'Search', title: 'Search more than one job title', why: titles.length ? 'Tracked employers list this work under several titles. Tap one to see those jobs.' : 'The same work is advertised under different titles.', go: ready ? titles.map(t => ({ label: t, want: { ...here, find: t } })) : [], note: slug === 'data' ? `"Analyst" openings also sit outside analytics teams: ${o.analyst_titles.finance || 0} in finance and ${o.analyst_titles.accounting || 0} in accounting at these employers.` : `Based on titles at about ${o.answered} mostly tech employers.` },
-    near: state ? { id: 'near', verb: 'Widen', title: !ready ? `Check roles in ${st}` : c.state > 50 ? `Look through the roles in ${st}` : c.state ? `Start with ${plural(c.state, 'role')} in ${st}` : `Look beyond ${st}`, why: !ready ? waiting : c.state ? `Tracked employers posted ${plural(c.state, 'role')} in ${st} in the last 30 days.` : `Tracked employers posted no ${f.name} roles in ${st} in the last 30 days. They posted ${plural(c.remote, 'remote US role')}.`, go: !ready ? [] : c.state ? [{ label: `See the ${st} list`, want: here }] : c.remote ? [{ label: 'See remote roles', want: { place: 'remote' } }] : [] } : null,
+    titles: { id: 'titles', verb: 'Search', title: 'Search more than one job title', why: named.length ? 'Tracked employers list this work under several titles. Tap one to see those jobs.' : 'The same work is advertised under different titles.', go: named.map(t => ({ label: t, want: { ...here, find: t } })), note: slug === 'data' ? `"Analyst" openings also sit outside analytics teams: ${o.analyst_titles.finance || 0} in finance and ${o.analyst_titles.accounting || 0} in accounting at these employers.` : `Based on titles at about ${o.answered} mostly tech employers.` },
+    near: state ? { id: 'near', verb: 'Widen', title: !ready ? `Check roles in ${st}` : c.state > 50 ? `Look through the roles in ${st}` : c.state ? `Start with ${plural(c.state, 'role')} in ${st}` : `Look beyond ${st}`, why: !ready ? waiting : c.state ? `Tracked employers posted ${plural(c.state, 'role')} in ${st} in the last 30 days.` : none(local, `${f.name} role from the last 30 days`, `Tracked employers posted no ${f.name} roles in ${st} in the last 30 days. They posted ${plural(c.remote, 'remote US role')}.`), go: !ready ? [] : c.state ? [{ label: `See the ${st} list`, want: here }] : [...apart(local.wide, {}), ...(c.remote ? [{ label: 'See remote roles', want: { place: 'remote' } }] : [])] } : null,
     remote: { id: 'remote', verb: 'Balance', title: "Don't rely on remote roles alone", why: `One hire took about ${Math.round(A.remote)} applications for remote jobs, ${Math.round(A.hybrid)} for hybrid and ${Math.round(A.onsite)} for on-site.`, note: `All roles at employers using ${by}, ${A.period}.` },
     season: { id: 'season', verb: 'Prepare',
       title: se.mood === 'slow' ? `Keep applying, and get ready for ${se.bestName}` : se.mood === 'busy' ? `Apply now: ${se.nowName} is usually busy` : 'Keep a steady pace',
       why: se.mood === 'slow' ? `New ads across all jobs usually run ${againstAverage(se.pct[se.now])} in ${se.nowName}, and ${againstAverage(se.pct[se.best])} by ${se.bestName}.`
         : se.mood === 'busy' ? `New ads across all jobs usually run ${againstAverage(se.pct[se.now])} in ${se.nowName}.` : `${se.nowName} is usually a typical month for new ads.`,
       note: `${se.mood === 'slow' ? 'A quiet month is no reason to hold back a good application. ' : ''}Based on ${seasonYears()}; this year may differ.` },
-    fresh: { id: 'fresh', verb: 'Apply', title: !ready ? 'Apply to the newest roles' : fresh.n > 50 ? 'Start with the newest roles' : fresh.n ? `Work through the ${plural(fresh.n, 'newest role')}` : 'Watch for new roles', why: !ready ? waiting : fresh.n > 50 ? `Tracked employers posted ${num(fresh.n)}${inSt} in the last two weeks. Narrow them by level or job title.` : fresh.n ? `Posted${inSt} in the last two weeks by tracked employers. Older ads are sometimes already filled.` : `Tracked employers have posted none${inSt} in the last two weeks.`, go: see(fresh, { days: 14 }) },
-    early: { id: 'early', verb: 'Apply', title: !ready ? 'Target early-career roles' : early.n ? `Target the ${plural(early.n, 'early-career role')}` : 'Early-career roles are scarce here', why: !ready ? waiting : early.n ? `Intern, new-grad and junior titles posted${inSt} in the last 30 days by tracked employers.` : `Tracked employers posted no intern or junior titles${inSt} in the last 30 days. Look at smaller and local employers.`, go: see(early, { level: 'early' }) },
+    fresh: { id: 'fresh', verb: 'Apply', title: !ready ? 'Apply to the newest roles' : fresh.n > 50 ? 'Start with the newest roles' : fresh.n ? `Work through the ${plural(fresh.n, 'newest role')}` : 'Watch for new roles', why: !ready ? waiting : fresh.n > 50 ? `Tracked employers posted ${num(fresh.n)}${inSt} in the last two weeks. Narrow them by level or job title.` : fresh.n ? `Posted${inSt} in the last two weeks by tracked employers. Older ads are sometimes already filled.` : none(fresh, 'role from the last two weeks', `Tracked employers have posted none${inSt} in the last two weeks.`), go: see(fresh, { days: 14 }) },
+    early: { id: 'early', verb: 'Apply', title: !ready ? 'Target early-career roles' : early.n ? `Target the ${plural(early.n, 'early-career role')}` : 'Early-career roles are scarce here', why: !ready ? waiting : early.n ? `Intern, new-grad and junior titles posted${inSt} in the last 30 days by tracked employers.` : none(early, 'intern or junior role from the last 30 days', `Tracked employers posted no intern or junior titles${inSt} in the last 30 days. Look at smaller and local employers.`), go: see(early, { level: 'early' }) },
     ready: { id: 'ready', verb: 'Prepare', title: 'Refresh your resume and references now', why: `US employers announced ${num(L.ytd)} job cuts so far in ${year}, ${Math.abs(cuts)}% ${cuts < 0 ? 'fewer' : 'more'} than a year earlier.${mostlyGov ? ' Most of the drop is government.' : ''}`, note: 'Announced plans across all industries. Your field is not broken out. Source: Challenger, Gray & Christmas.' },
     compare: { id: 'compare', verb: 'Compare', title: 'Check two other fields before you move', why: 'See whether demand is actually better where you are thinking of going.', go: [{ label: 'Compare fields', board: true }], note: 'Demand is only half of it. We have no data on whether your skills transfer.' },
   };
