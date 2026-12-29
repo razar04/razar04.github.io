@@ -22,8 +22,8 @@ RANK_WORDS = set("senior junior associate assistant group principal lead staff g
                  "deputy interim executive managing general technical vp avp i ii iii intern trainee".split())
 
 
-# "Director of Product Software Engineering" leads engineering, "Product & Design" is a joint remit: see market/roles.js
-HEADS = re.compile(r"^(?:director|director of|head of|vp|vp of) (product|marketing|operations)$")
+# "Director of Product Software Engineering" and "Manager, Product Software Engineering" lead engineering: see market/roles.js
+HEADS = re.compile(r"^(?:director|director of|head of|vp|vp of|manager) (product|marketing|operations)$")
 OTHER_WORK = {
     "product": set("engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned".split()),
     "marketing": set("operations analytics analysis science technology engineering finance accounting".split()),
@@ -39,6 +39,8 @@ def marked(title):
 
 
 def other_work(tail, of):
+    if of == "product" and tail[1:3] == ["&", "management"]:
+        return False
     if tail[:1] != ["&"]:
         return any(w in OTHER_WORK[of] for w in tail[:2])
     return of == "product" and any(w in OTHER_WORK[of] for w in tail[2:5])

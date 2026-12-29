@@ -19,11 +19,12 @@ const within = (text, phrase) => text.includes(` ${phrase} `);
    a title or after a word that only says how senior or how wide. */
 const TURNED = /^(manager|analyst|coordinator|director(?! of)) /;
 const RANK_WORDS = new Set('senior junior associate assistant group principal lead staff global regional national area district deputy interim executive managing general technical vp avp i ii iii intern trainee'.split(' '));
-/* "Director of Product Software Engineering" leads engineering: after "director of product", "... of marketing" or
-   "... of operations", the next two words can name other work. They count only within the same part of the title,
+/* "Director of Product Software Engineering" leads engineering, and so does "Manager, Product Software Engineering":
+   after a director phrase or "manager" with product, marketing or operations, the next two words can name other work. They count only within the same part of the title,
    so "Director of Product - Partnerships" stays. After "&", "Product & Design" is a joint remit and stays, while
-   "Product & Process Engineering" is another job; marketing and operations keep any "&", being one of the two. */
-const HEADS = /^(?:director|director of|head of|vp|vp of) (product|marketing|operations)$/;
+   "Product & Process Engineering" is another job; marketing and operations keep any "&", being one of the two.
+   "Product Development & Management" is product management. */
+const HEADS = /^(?:director|director of|head of|vp|vp of|manager) (product|marketing|operations)$/;
 const words = text => new Set(text.split(' '));
 const OTHER_WORK = {
   product: words('engineering development analytics analysis science design quality safety security support operations marketing finance accounting costing counsel legal compliance sales communications partnerships aligned'),
@@ -34,6 +35,7 @@ const SEPARATOR = /[,;:()\[\]|\u2013\u2014]| -|- /;
 /* the title with a comma wherever its punctuation starts a new part */
 const marked = title => ` ${String(title).toLowerCase().replace(/(product|marketing|operations)-/g, '$1, ').split(SEPARATOR).map(part => norm(part).trim()).filter(Boolean).join(' , ')} `;
 function otherWork(tail, of) {
+  if (of === 'product' && tail[1] === '&' && tail[2] === 'management') return false;
   if (tail[0] !== '&') return tail.slice(0, 2).some(w => OTHER_WORK[of].has(w));
   return of === 'product' && tail.slice(2, 5).some(w => OTHER_WORK[of].has(w));
 }

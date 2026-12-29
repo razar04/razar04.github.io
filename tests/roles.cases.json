@@ -86,7 +86,21 @@
 ["Director of Marketing and Communications", ["marketing-manager"]],
 ["Head of Operations Strategy", ["strategy-operations"]],
 ["Director of Operations, Finance", ["operations-manager"]],
-["Head of Operations and Digital Strategy", ["operations-manager"]]
+["Head of Operations and Digital Strategy", ["operations-manager"]],
+["Manager, Product", ["product-manager"]],
+["Senior Manager, Product Strategy", ["product-manager"]],
+["Manager, Product & Design", ["product-manager"]],
+["Manager, Product Development & Management", ["product-manager"]],
+["Manager, Product Development", []],
+["Manager - Product Development, Remote", []],
+["Manager, Product Software Engineering", ["software-engineer"]],
+["Product Manager, Product Development", ["product-manager"]],
+["Manager, Marketing", ["marketing-manager"]],
+["Manager, Marketing Operations", ["marketing-operations"]],
+["Senior Manager, Marketing Analytics", []],
+["Manager, Operations", ["operations-manager"]],
+["Senior Manager, Operations Finance", []],
+["Manager, Operations Strategy", ["strategy-operations"]]
 ],
 "queries": [
 ["Product Manager", "product-manager", null],
