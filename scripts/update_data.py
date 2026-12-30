@@ -15,7 +15,7 @@ Sources (all public, no keys needed):
 Run: python3 scripts/update_data.py
 Every check in validate() and outlook.validate() must pass or nothing is written.
 """
-import collections, csv, datetime as dt, io, json, re, sys, time, urllib.request
+import calendar, collections, csv, datetime as dt, io, json, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -106,6 +106,11 @@ def seasons(points):
              "below": sum(x < 0 for x in v), "years": len(v)} for v in found.values()]
 
 
+def per_day(points):
+    """Monthly totals as if every month were the same length, so a short February is not read as slow hiring."""
+    return [(m, v * 30.4375 / calendar.monthrange(int(m[:4]), int(m[5:7]))[1]) for m, v in points]
+
+
 def yearly(points, d):
     """12-month average, to smooth out noise and seasons."""
     return [[points[i][0], round(sum(x[1] for x in points[i - 11:i + 1]) / 12, d)] for i in range(11, len(points))]
@@ -116,7 +121,8 @@ def timing():
     jobs, everyone = dict(openings), dict(fred("UNEMPLOY", "2000-01-01"))
     ratio = [(m, v / jobs[m]) for m, v in seekers if m in jobs]
     degree = [(m, v / everyone[m] * 100) for m, v in fred("LNS13027662", "2000-01-01") if m in everyone]
-    return {"sectors": list(SECTORS), "through": hires[-1][0], "hires": seasons(hires), "openings": seasons(openings),
+    # hires happen over a month, so they are counted per day; openings are a count on one day
+    return {"sectors": list(SECTORS), "through": hires[-1][0], "hires": seasons(per_day(hires)), "openings": seasons(openings),
             "seekers_per_opening": yearly(ratio, 3), "degree_share": yearly(degree, 2)}
 
 

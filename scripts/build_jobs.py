@@ -20,7 +20,7 @@ What is written, under market/data/jobs/:
   w/_/<ab>.json        the ads for all rarer words starting "ab"
 
 A file of ads is {"c": [employer, ...], "r": [row, ...]}, newest first, a row being
-[title, employer number, place, "ny,nj", remote 0/1, days old, link, level, pay low, pay high, pay source, pay unit].
+[title, employer number, place, "ny,nj", remote 0/1 (2: a remote job open to the listed states only, counted in none), days old, link, level, pay low, pay high, pay source, pay unit].
 Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields and 2 for its text; unit is "h" when
 the ad gave it by the hour. Level is a position in listings.LEVELS.
 
@@ -50,6 +50,7 @@ FLOOR = 150_000                       # fewer ads than this means something is w
 SHARD = 1000                          # how many of a skill's links and places share a file
 STALE = 3                             # days without a single new ad, and the dataset is not being updated
 EMPLOYERS = 15                        # how many of a very common word's employers the page lists and can open
+WIDE = 8                              # a remote ad open to more states than this is counted in none of them
 
 # Office and professional work: a title needs one of these words, and none of the words below. Written for
 # DuckDB's RE2 and for Python alike.
@@ -157,17 +158,30 @@ def tidy(title):
     return t
 
 
-def yearly(low, high, currency, period):
+# pay above this is believed only of the people who run a company
+EXECUTIVE_PAY = 750_000
+SINGLE_PAY = 500_000     # one figure and no range, this high, is more often a typing slip than an offer
+EXECUTIVE = re.compile(r"(?i)\b(?:chief [a-z &]*officer|c[efotim]o|chro|clo|evp|executive vice president|(?<!vice )president)\b")
+
+
+def yearly(low, high, currency, period, title=""):
     """The pay as (low, high, unit), each end a year's figure and 0 when not given. None when it cannot be trusted."""
     period = (period or "").upper()
     times = pay_text.PER_YEAR.get(period)
     if not times or currency not in (None, "", "USD"):
         return None
+    stated = [v for v in (low, high) if v and v > 0]
+    if period != "YEAR" and any(v >= 20_000 for v in stated):
+        return None            # a year's figure filed as a month's or a week's: not guessed at
+    if period == "HOUR" and any(not pay_text.HOURS[0] <= v <= pay_text.HOURS[1] for v in stated):
+        return None
     low, high = (v * times if v and v > 0 else 0 for v in (low, high))
     if low and high:
         low, high = min(low, high), max(low, high)
     ends = [v for v in (low, high) if v]
-    if not ends or min(ends) < 20_000 or max(ends) > 900_000 or max(ends) > 3 * min(ends):
+    runs = EXECUTIVE.search(title)
+    top = pay_text.HIGHEST if runs else EXECUTIVE_PAY if low != high and low and high else SINGLE_PAY
+    if not ends or min(ends) < pay_text.LOWEST or max(ends) > top or max(ends) > 3 * min(ends):
         return None
     return round(low), round(high), "h" if period == "HOUR" else ""
 
@@ -213,7 +227,8 @@ def one_name(companies):
     return {key: max(found, key=lambda name: (found[name], -len(name))) for key, found in seen.items()}
 
 
-Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills")
+# only: the states a remote ad is open to when they are too many to count it in each; states is then empty
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only", defaults=((),))
 
 
 def collect(records, cities, today):
@@ -243,10 +258,10 @@ def collect(records, cities, today):
         # the system's own "remote" flag is believed only when the ad names no town or street
         if not remote and flag and not pairs and not re.search(r"\d", location or "") and not any(cities.find(location or "", s) for s in states):
             remote = True
-        pay, source = yearly(low, high, currency, period), 1
+        pay, source = yearly(low, high, currency, period, title), 1
         if not pay:
             got = pay_text.read(text) if text else None
-            pay, source = (yearly(got[0], got[1], "USD", got[2]) if got else None), 2
+            pay, source = (yearly(got[0], got[1], "USD", got[2], title) if got else None), 2
             if pay and pay_text.filing(pay_text.plain(text)):
                 pay, source = (0, 0, ""), 3       # the ad states a figure, but it is a visa filing's, not an offer
         if not pay:
@@ -261,19 +276,29 @@ def collect(records, cities, today):
         narrowed = remote and bool(named)        # remote, for people in these states only
         if narrowed:
             states = tuple(sorted(named & set(states) or named))
+        only = ()
+        if remote and len(states) > WIDE:
+            only, states = tuple(states), ()          # counted once, as remote, and under no state
         place = places.show(places.marked(location), () if narrowed and other else pairs, states, remote, cities)
+        if only and len(only) < 50:
+            place = f"Remote · {len(only)} states"
         if other and not remote:
             states = ()          # listed in one state and titled for another: shown nationwide only, under neither
-        key = (plain(company), roles.norm(title), tuple(states), remote, place)
+        key = (plain(company), roles.norm(title), tuple(states), remote, place, only)
         was = found.get(key)
         age = max(age, 0)
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
         shows = tuple(skills.read(title, pay_text.plain(text) if text else "", company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title), pay[0], pay[1], source, pay[2], shows)
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title), pay[0], pay[1], source, pay[2], shows, only)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))
+
+
+def reach(a):
+    """The states and remote columns. 2 in the second: open to these states only, and counted in none."""
+    return (",".join(a.only), 2) if a.only else (",".join(a.states), int(a.remote))
 
 
 def pack(ads, ids):
@@ -281,7 +306,7 @@ def pack(ads, ids):
     employers, rows = {}, []
     for i in ids:
         a = ads[i]
-        row = [a.title, employers.setdefault(a.company, len(employers)), a.place, ",".join(a.states), int(a.remote), a.age,
+        row = [a.title, employers.setdefault(a.company, len(employers)), a.place, *reach(a), a.age,
                a.url, a.level, a.low, a.high, a.source, a.unit]
         rows.append(row + [list(a.skills)] if a.skills else row)
     return {"c": list(employers), "r": rows}
@@ -378,7 +403,7 @@ def skill_files(ads, today, matched, files):
     places are in files of a thousand, read only for the jobs on screen. Returns {skill number: how many ads}."""
     by_skill, primary, built = collections.defaultdict(list), {}, today.isoformat()
     # links are read only for the jobs on screen, so a posting that would otherwise look like another carries its code
-    alike = lambda a: (a.company, a.title, ",".join(a.states), a.age)
+    alike = lambda a: (a.company, a.title, reach(a)[0], a.age)
     looks = collections.Counter(alike(a) for a in ads)
     for i, ad in enumerate(ads):
         for number in ad.skills:
@@ -390,7 +415,7 @@ def skill_files(ads, today, matched, files):
             a = ads[i]
             if a.title not in primary:
                 primary[a.title] = roles.primary(a.title, matched[a.title])
-            rows.append([a.title, employers.setdefault(a.company, len(employers)), ",".join(a.states), int(a.remote), a.age,
+            rows.append([a.title, employers.setdefault(a.company, len(employers)), *reach(a), a.age,
                          a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]]
                         + ([stamp(a.url)] if looks[alike(a)] > 1 else []))
         name = f"s/{skills.IDS[number]}"
@@ -418,10 +443,10 @@ def check(ads, files, previous, floor=FLOOR):
     if missing:
         raise ValueError(f"{len(missing)} files the page would ask for are not there, such as {missing[0]}")
     bad = [a for a in ads if not (a.url.startswith(("https://", "http://")) and a.title and 0 <= a.age <= DAYS
-                                  and all(s in listings.STATES for s in a.states))]
+                                  and all(s in listings.STATES for s in (*a.states, *a.only)))]
     if bad:
         raise ValueError(f"an ad without a web link, a title, a recent date or a real state: {bad[0]}")
-    raw = [a for a in ads if re.search(r"\d|\(|\|", a.place.split(" +")[0])]
+    raw = [a for a in ads if re.search(r"\d|\(|\|", re.sub(r"^Remote · \d+ states$", "", a.place).split(" +")[0])]
     if raw:
         raise ValueError(f"a raw location would reach the page: {raw[0].place}")
 

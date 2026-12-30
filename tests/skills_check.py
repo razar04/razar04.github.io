@@ -122,4 +122,15 @@ for said, title in (("The CRM Product Support Specialist provides engineering su
     assert "crm" not in found(said, title), (title, said)
 assert "php" in found("Maintain our sites.", "PHP Developer") and "qa" in found("Write test plans.", "QA Analyst")
 
+# Applying through a tool, the hours of a day, a customer list and a student's standing are not the skill.
+for said in ("Please submit your application in Workday.", "Complete your Professional Profile in Workday.", "Length of Workday: 8 hours.",
+             "There is only one upload box in Workday to submit all documents."):
+    assert "workday" not in found(said), said
+assert "workday" in found("Three years of experience with Workday HCM.")
+assert "salesforce" not in found("Trusted by Cursor, ElevenLabs, Salesforce, and Zoom.")
+assert "salesforce" in found("Own our Salesforce instance.")
+for said in ("Position reference XPG (SAP #50002500).", "Students must keep satisfactory academic (SAP) standing."):
+    assert "sap" not in found(said), said
+assert "sap" in found("Hands-on SAP implementation experience.")
+
 print("ok")

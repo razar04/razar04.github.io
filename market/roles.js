@@ -10,9 +10,14 @@ for (const f of (data && data.families) || []) if (!by[f.id]) by[f.id] = { ...f,
 /* one spelling per title: lower case, punctuation out, common short forms written in full */
 const SPELLED = [[/ and /g, ' & '], [/ fp & a(?= )/g, ' fp&a'], [/ l & d(?= )/g, ' l&d'], [/ biz ops(?= )/g, ' bizops'], [/ rev ops(?= )/g, ' revops'],
   [/ dev ops(?= )/g, ' devops'], [/ ops(?= )/g, ' operations'], [/ sr(?= )/g, ' senior'], [/ jr(?= )/g, ' junior'], [/ fullstack(?= )/g, ' full stack'],
-  [/ helpdesk(?= )/g, ' help desk'], [/ back end(?= )/g, ' backend'], [/ front end(?= )/g, ' frontend'], [/ cyber security(?= )/g, ' cybersecurity']];
+  [/ helpdesk(?= )/g, ' help desk'], [/ back end(?= )/g, ' backend'], [/ front end(?= )/g, ' frontend'], [/ cyber security(?= )/g, ' cybersecurity'],
+  [/ m & a(?= )/g, ' m&a'], [/ r & d(?= )/g, ' r&d'], [/ s & op(?= )/g, ' s&op']];
+/* names whose punctuation is part of them, spelled out before punctuation is dropped */
+/* "PC# 145" is no C#. "Title IV" is a federal programme, so its numeral says nothing about rank */
+const TECH = [[/\bc\+\+/g, ' cplusplus '], [/\bc#/g, ' csharp '], [/\bf#/g, ' fsharp '], [/(?:\bdot ?|\.)net\b/g, ' dotnet '],
+  [/\btitle[\s-]+(iii|ii|iv|ix|vii|vi|i)\b/g, ' title$1 ']];
 function norm(title) {
-  const plain = String(title).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').replace(/&/g, ' & ').replace(/\s+/g, ' ').trim();
+  const plain = TECH.reduce((t, [from, to]) => t.replace(from, to), String(title).toLowerCase()).replace(/[^a-z0-9&]+/g, ' ').replace(/&/g, ' & ').replace(/\s+/g, ' ').trim();
   return SPELLED.reduce((t, [from, to]) => t.replace(from, to), ` ${plain} `);
 }
 const within = (text, phrase) => text.includes(` ${phrase} `);
@@ -88,7 +93,7 @@ function clear(query) {
 }
 /* the seniority typed around the role's own words, as a position in the job list's levels; null when none */
 const RANKS = [[0, /\b(intern|internship|new grad|apprentice)\b/], [6, /\b(director|head|vp|vice president|chief)\b/], [5, /\b(staff|principal|lead)\b/],
-  [4, /\b(manager)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|entry|associate)\b/]];
+  [4, /\b(manager)\b/], [3, /\b(senior|iii|iv)\b/], [1, /\b(junior|entry|associate)\b/]];
 function rankOf(query, id) {
   /* the role's own words come out first, so the "manager" in "product manager" is not taken for seniority;
      "director of product" and the like do say how senior, so they stay */

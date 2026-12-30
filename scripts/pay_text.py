@@ -6,6 +6,11 @@ and nothing else. A single figure ("starting at $18") is left alone.
 import html, re
 
 PER_YEAR = {"YEAR": 1, "MONTH": 12, "WEEK": 52, "DAY": 260, "HOUR": 2080}
+# what a stated figure has to fall inside to be believed: a year's pay, and an hour's
+LOWEST, HIGHEST, HOURS = 28_000, 900_000, (15, 250)
+# another country's dollar, written before the sign ("CA$") or after the figures ("$90,000 CAD")
+OTHER_BEFORE = re.compile(r"(?:\b(?:CA|AU|MX|NZ|HK|SG|C|A)|(?i:\b(?:CAD|AUD|INR|MXN|GBP|EUR|NZD|HKD|SGD))[\s:)\]]{0,3})$")
+OTHER_AFTER = re.compile(r"(?i)^\s?\(?\s?(?:CAD|AUD|INR|MXN|GBP|EUR|NZD|HKD|SGD)\b")
 
 NUMBER = r"(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s?([kK])?(?![\d,]*\d)"
 # between the two ends: "-", "to", "and", the dashes, and the replacement character a mangled dash becomes
@@ -49,6 +54,8 @@ def one(text, match):
     """(low, high, period) for one range, as written, or None."""
     low_digits, low_k, high_digits, high_k = match.groups()
     before, after = text[max(0, match.start() - 110):match.start()], text[match.end():match.end() + 45]
+    if OTHER_BEFORE.search(before) or OTHER_AFTER.search(after):
+        return None
     if not (PAY_WORD.search(before) or PAY_WORD.search(match.group(0)) or PAY_WORD.search(after)):
         return None
     if NOT_PAY.search(before[-40:]) or re.match(r"\s?(?:million|billion|[MB]\b|bonus|in (?:revenue|funding|assets|sales))", after, re.I):
@@ -66,7 +73,8 @@ def one(text, match):
     else:
         period = next((p for p, pattern in (("HOUR", HOUR), ("MONTH", MONTH), ("WEEK", WEEK), ("YEAR", YEAR)) if pattern.search(spoken)), "")
     if high < 200:                              # only an hourly figure is this small
-        period = "HOUR" if period in ("", "HOUR", "YEAR") else ""
+        # "Salary range $180 - $190", with no word about hours, more likely means thousands: neither is guessed
+        period = "" if low >= 100 and not HOUR.search(near) and not HOUR.search(spoken) else "HOUR" if period in ("", "HOUR", "YEAR") else ""
     elif low >= 20_000:                         # only a year's figure is this large
         period = "YEAR"
     elif period not in ("MONTH", "WEEK"):
@@ -74,7 +82,7 @@ def one(text, match):
     if not period:
         return None
     yearly_low, yearly_high = low * PER_YEAR[period], high * PER_YEAR[period]
-    if yearly_low < 20_000 or yearly_high > 900_000 or yearly_high > 3 * yearly_low:
+    if yearly_low < LOWEST or yearly_high > HIGHEST or yearly_high > 3 * yearly_low or period == "HOUR" and (low < HOURS[0] or high > HOURS[1]):
         return None
     return low, high, period
 

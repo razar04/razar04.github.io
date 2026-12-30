@@ -26,13 +26,15 @@ NON_US = rx(r"canada|united kingdom|\buk\b|ireland|india|singapore|japan|germany
 COUNTRY_CODE = rx(r"\b(?:(?:toronto|vancouver|montr[e\u00e9]al|ottawa|calgary|waterloo|ON|BC|QC|AB),\s*CA|(?:berlin|munich|hamburg|frankfurt|cologne),\s*DE"
                   r"|(?:bengaluru|bangalore|hyderabad|pune|mumbai|new delhi|gurgaon|gurugram|noida|chennai),\s*(?:[A-Z]{2},\s*)?IN"
                   r"|(?:bogot[a\u00e1]|medell[i\u00ed]n),\s*CO|tel aviv,\s*IL)\b")
-REMOTE = rx(r"remote|distributed|work from home|anywhere")
+# the ways hiring systems say a job is done from home; a "virtual care" centre is a building
+HOME = r"remote|distributed|work(?:ing)? (?:from|at) home|work-at-home|home[- ]?based|virtual(?!\s+care)|telework\w*|telecommut\w*|anywhere"
+REMOTE = rx(HOME)
 # "Remote within Canada or United States": the US is named as somewhere the remote role can sit, with no office wording between
 DC = rx(r"washington,?\s*(?:district of columbia|d\.?\s?c\b\.?)|district of columbia")
 FRIENDLY = rx(r"remote[\s-]*friendly")   # in practice hybrid or flexible: never enough to call a role remote
 REMOTE_IN_US = rx(r"\bremote\b(?![\s-]*friendly)(?:(?!hybrid|on-?site|office|in-person).)*?(?:\bunited states\b|\busa\b|\bu\.s\.|\bus\b)")
 # words that say how someone works, not where: what is left after removing them is a place
-NOT_A_PLACE = rx(r"\b(remote|distributed|work from home|anywhere|hybrid|friendly|first|fully|travel|required|global(ly)?|worldwide|north america|americas?)\b")
+NOT_A_PLACE = rx(rf"\b({HOME}|hybrid|friendly|first|fully|travel|required|global(ly)?|worldwide|north america|americas?)\b")
 
 
 # words that look like a rank and are part of the job's name; market/search.js reads typed titles the same way
@@ -51,9 +53,9 @@ def level(title):
         return 5
     if re.search(r"\bmanager\b", t) and not re.search(r"\b(account|program|project|product|community|office|case) manager\b", t):
         return 4
-    if re.search(r"\b(senior|sr\.?|iii)\b", t):
+    if re.search(r"\b(senior|sr\.?|(?<!title[ -])(?:iii|iv))\b", t):
         return 3
-    if re.search(r"\b(junior|jr\.?|entry|associate|i|new grad(uate)?|university grad(uate)?|apprentice(ship)?)\b", t):   # a real job, not an internship
+    if re.search(r"\b(junior|jr\.?|entry|associate|(?<!title[ -])i|new grad(uate)?|university grad(uate)?|apprentice(ship)?)\b", t):   # a real job, not an internship
         return 1
     return 2
 

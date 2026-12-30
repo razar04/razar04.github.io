@@ -13,7 +13,12 @@ SPELLED = [(re.compile(pattern), new) for pattern, new in (
     (r" and ", " & "), (r" fp & a(?= )", " fp&a"), (r" l & d(?= )", " l&d"), (r" biz ops(?= )", " bizops"), (r" rev ops(?= )", " revops"),
     (r" dev ops(?= )", " devops"), (r" ops(?= )", " operations"), (r" sr(?= )", " senior"), (r" jr(?= )", " junior"),
     (r" fullstack(?= )", " full stack"), (r" helpdesk(?= )", " help desk"), (r" back end(?= )", " backend"),
-    (r" front end(?= )", " frontend"), (r" cyber security(?= )", " cybersecurity"))]
+    (r" front end(?= )", " frontend"), (r" cyber security(?= )", " cybersecurity"),
+    (r" m & a(?= )", " m&a"), (r" r & d(?= )", " r&d"), (r" s & op(?= )", " s&op"))]
+# names whose punctuation is part of them, spelled out before punctuation is dropped
+TECH = [(re.compile(pattern), new) for pattern, new in (
+    (r"\bc\+\+", " cplusplus "), (r"\bc#", " csharp "), (r"\bf#", " fsharp "), (r"(?:\bdot ?|\.)net\b", " dotnet "),
+    (r"\btitle[\s-]+(iii|ii|iv|ix|vii|vi|i)\b", r" title\1 "))]
 # a quick first look, so the many titles that belong to no role cost one search
 ANY = re.compile(" (?:" + "|".join(sorted((re.escape(p) for r in ROLES for p in r["titles"]), key=len, reverse=True)) + ")(?= )")
 
@@ -69,7 +74,10 @@ def holds(text, phrase, parts):
 
 
 def norm(title):
-    plain = " ".join(re.sub(r"[^a-z0-9&]+", " ", title.lower()).replace("&", " & ").split())
+    low = title.lower()
+    for pattern, new in TECH:
+        low = pattern.sub(new, low)
+    plain = " ".join(re.sub(r"[^a-z0-9&]+", " ", low).replace("&", " & ").split())
     text = f" {plain} "
     for pattern, new in SPELLED:
         text = pattern.sub(new, text)

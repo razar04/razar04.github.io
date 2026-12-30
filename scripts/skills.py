@@ -235,6 +235,11 @@ COMPILED = [[(trigger, re.compile(pattern) if pattern else None) for trigger, pa
 # (UNLESS), and for two of them only where they do show this one (NEEDS).
 UNLESS = {
     "php": r"(?i)partial hospitali|\bIOP\b|outpatient",                     # partial hospitalisation programme
+    # how to apply ("submit your application in Workday") and hours ("Length of Workday") are not the skill
+    "workday": r"(?i)\b(?:apply|applying|submit\w*)\b[^.]{0,100}\bworkday\b|\bworkday\b[^.]{0,40}\b(?:to apply|your application)\b"
+               r"|\bworkday\b[^.]{0,40}\bto (?:submit|upload)\b[^.]{0,40}\b(?:documents?|materials|application|resume)"
+               r"|professional profile|internal (?:career|application|job)|career(?:s)? (?:portal|site|opportunities)|length of workday|professional workday|\bworkday\s*:",
+    "salesforce": r"(?i)\b(?:trusted by|customers? (?:include|like|such as)|clients? (?:include|like|such as)|backed by)\b[^.]{0,120}\bsalesforce\b",   # a customer list
     "sas": r"\bSATA\b|\bSCSI\b|NVMe|\bSSDs?\b|\bSAS FAB\b|(?i:substance (?:abuse|use))",    # disks; substance abuse specialist
     "dbt": r"(?i)\bCBT\b|dialectic|therap(?:y|ies|ist)|behaviou?ral (?:health|therap)|\bEMDR\b|\bOCD\b|motivational interview|clinician",
     "erp": r"(?i)\bOCD\b|\bCBT\b|response prevention|exposure (?:and|&) response|\btherap(?:y|ies|ist)\b|emergency (?:response|action) (?:plan|procedure)",
@@ -278,7 +283,8 @@ CLEARANCE = re.compile(r"(?i:special access|special program access)|\bJSIG\b|(?i
                        r"|\b(?:SCI|[Cc]ollateral)\s*(?:,|/|and|&|or)\s*SAP\b|\bSAP\s*(?:,|/|and|&|or)\s*SCI\b")
 SAP_MODULE = re.compile(r"\bSAP (?:S/4|ECC|ERP|HANA|BW|BusinessObjects|SuccessFactors|Ariba|Concur|FICO|FI\b|MM\b|SD\b)|\bS/?4 ?HANA\b")
 # other wording that means "SAP" is not the software
-NOT_SOFTWARE_SAP = re.compile(r"(?i)statutory accounting principles|satisfactory academic progress|substance abuse professional|GAAP\s*(?:/|and|&)\s*SAP\b|\bSAP\s*(?:/|and|&)\s*GAAP")
+NOT_SOFTWARE_SAP = re.compile(r"(?i)statutory accounting principles|satisfactory academic progress|substance abuse professional|GAAP\s*(?:/|and|&)\s*SAP\b|\bSAP\s*(?:/|and|&)\s*GAAP"
+                              r"|\bSAP\s*#\s*\d|academic\s*\(SAP\)|\(SAP\)\s*standing|\bSAP standing\b")          # a position number; academic standing
 SAP_SOFTWARE = re.compile(r"\bSAP (?:S/4|ECC|ERP|HANA|BW|BusinessObjects|SuccessFactors|Ariba|Concur|FI\b|FICO|MM\b|SD\b|system|modules?|implementation|experience)")
 # a short word that a list of languages would make one too, where it plainly is something else
 NOT_A_LANGUAGE = re.compile(r"(?i)\bR&D\b|\bgo[- ](?:to|live)\b")

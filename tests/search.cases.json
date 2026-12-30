@@ -9,5 +9,14 @@
   ["Sales Managers - US", ["sales", "manager"]],
   ["Data Analyst / Data Analyst", ["data", "analyst"]],
   ["Coordinator, Systems", ["coordinator", "systems"]],
-  ["Director 2027", ["director"]]
+  ["Director 2027", ["director"]],
+  ["C++ Developer", ["cplusplus", "developer"]],
+  ["Title IV Specialist", ["titleiv", "specialist"]],
+  ["Case Coordinator PC# 145", ["case", "coordinator", "pc"]],
+  ["C# / .NET Developer", ["csharp", "dotnet", "developer"]],
+  ["R&D Engineer", ["r&d", "engineer"]],
+  ["Research and Development Engineer", ["research", "development", "engineer", "r&d"]],
+  ["M and A Analyst", ["m&a", "analyst"]],
+  ["S&OP Planner", ["s&op", "planner"]],
+  ["Principal TPM", ["principal", "tpm", "technical"]]
 ]

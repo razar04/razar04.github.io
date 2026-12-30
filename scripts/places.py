@@ -5,6 +5,8 @@ import collections, json, re
 import listings
 
 CODES = {name.lower(): code for code, name in listings.STATES.items()}
+# "New Hampshire" is not the town of Hampshire, nor "West Virginia" a Virginia one
+TWO_WORD_STATE = re.compile(r"\b(?<!west )(new hampshire|new jersey|new mexico|new york|north carolina|north dakota|south carolina|south dakota|west virginia|rhode island)\b")
 STREET = re.compile(r"\b(st|street|ave|avenue|rd|road|blvd|boulevard|drive|dr|way|lane|ln|pkwy|parkway|suite|ste|floor|hwy|highway|court|ct|circle)\b")
 NOT_CITY = {"home", "office", "center", "headquarters", "remote", "hybrid", "united", "states", "usa", "us", "county", "area", "campus",
             "site", "store", "hq", "main", "various", "multiple", "locations", "region", "field", "virtual", "work", "from", "of", "the", "location"}
@@ -67,7 +69,10 @@ class Cities:
 
     def find(self, text, state):
         """The longest city of this state named in free text, not counting street names."""
-        words = re.sub(r"[^a-z.'\s]+", " ", text.lower().replace("-", " ")).split()
+        low = text.lower().replace("-", " ")
+        # a state written out names no town, except New York the city
+        low = TWO_WORD_STATE.sub(lambda m: m[0] if (m[1], state) == ("new york", "ny") else "|", low)
+        words = re.sub(r"[^a-z.'\s]+", " ", low).split()
         for size in (3, 2, 1):
             for at in range(len(words) - size + 1):
                 piece = " ".join(words[at:at + size])

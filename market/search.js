@@ -8,6 +8,8 @@ const SHORT = { mgr: 'manager', swe: 'software engineer', bizops: 'business oper
 const PLURAL = Object.fromEntries(['engineer', 'manager', 'analyst', 'developer', 'specialist', 'architect', 'consultant', 'coordinator',
   'designer', 'director', 'scientist', 'planner', 'recruiter', 'accountant', 'representative', 'solution', 'service'].map(w => [w + 's', w]));
 const SKIP = new Set('a an and at for in of on or the to with i ii iii iv v vi senior junior remote hybrid onsite full time part us usa new &'.split(' '));
+/* a long form is also found by its short one */
+const ALSO = [[' mergers & acquisitions ', 'm&a'], [' research & development ', 'r&d'], [' lead gen ', 'generation'], [' tpm ', 'technical']];
 const SENIORITY = new Set('senior junior lead principal staff director head vp chief manager associate entry intern internship level mid i ii iii'.split(' '));
 
 const cache = new Map();
@@ -15,12 +17,14 @@ function words(title) {
   let out = cache.get(title);
   if (out) return out;
   out = [];
-  for (const word of roles.norm(title).trim().split(' ')) {
+  const text = roles.norm(title);
+  for (const word of text.trim().split(' ')) {
     for (let piece of (Object.hasOwn(SHORT, word) ? SHORT[word] : word).split(' ')) {
       piece = Object.hasOwn(PLURAL, piece) ? PLURAL[piece] : piece;
       if (piece.length > 1 && !/^\d+$/.test(piece) && !SKIP.has(piece) && !out.includes(piece)) out.push(piece);
     }
   }
+  for (const [long, short] of ALSO) if (text.includes(long) && !out.includes(short)) out.push(short);
   cache.set(title, out);
   return out;
 }
@@ -30,10 +34,10 @@ const hasFile = w => Object.hasOwn(meta.words, w);
 const bucketed = w => meta.buckets.includes(fileName(w.slice(0, 2)));
 
 /* Words that look like a rank and are part of the job's name: a staff attorney is not a senior attorney. */
-const JOB_WORDS = /\b(?:chief of staff|staff (?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)|lead gen(?:eration)?|senior (?:living|care|center|services|housing)|head teller)\b/g;
+const JOB_WORDS = /\b(?:chief of staff|staff (?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)|lead gen(?:eration)?|senior (?:living|care|center|services|housing)|head teller|principal (?:software )?(?:engineer|architect|scientist|investigator))\b/g;
 const inJobWords = title => new Set((roles.norm(title).match(JOB_WORDS) || []).flatMap(part => part.split(' ')));
 /* Seniority written in front of a title says how senior, not which job: "Senior Manager, Treasury" is Treasury. */
-const LEAD_IN = /^(?:(?:senior(?!\s+(?:living|care|center|services|housing)\b)|sr\.?|junior|jr\.?|lead(?!\s+gen)|principal|staff(?!\s+(?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)\b)|associate|entry[- ]level|deputy|executive(?=\s+(?:director|vice)\b)|(?:senior\s+)?vice president(?:\s+of)?|[sea]?vp(?:\s+of)?|director(?:\s+of)?|head(?!\s+teller\b)(?:\s+of)?)(?=[\s,:\-\u2013])[\s,:\-\u2013]*)+/i;
+const LEAD_IN = /^(?:(?:senior(?!\s+(?:living|care|center|services|housing)\b)|sr\.?|junior|jr\.?|lead(?!\s+gen)|principal(?!\s+(?:software\s+)?(?:engineer|architect|scientist|investigator)\b)|staff(?!\s+(?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)\b)|associate|entry[- ]level|deputy|executive(?=\s+(?:director|vice)\b)|(?:senior\s+)?vice president(?:\s+of)?|[sea]?vp(?:\s+of)?|director(?:\s+of)?|head(?!\s+teller\b)(?:\s+of)?)(?=[\s,:\-\u2013])[\s,:\-\u2013]*)+/i;
 /* the title without the rank typed in front of it; the title as typed when that would leave no job */
 function coreTitle(typed) {
   let rest = typed.replace(LEAD_IN, '').trim();
@@ -50,8 +54,14 @@ function coreTitle(typed) {
    role: a known job role, matched by the reviewed title rules, plus any other words typed ("healthcare product manager").
    words: every word typed must be in the title. level: the seniority typed, which sets the Level filter; core is the
    title without it. */
+const REP = ['sales', 'business', 'development', 'representative', 'rep'];
+/* "C++ developer" and "C++ engineer" are one job, so beside a language of this kind neither word is asked for */
+const LANGUAGES = ['cplusplus', 'csharp', 'fsharp', 'dotnet'];
+const ofLanguage = list => (list.some(w => LANGUAGES.includes(w)) ? list.filter(w => !['developer', 'engineer', 'software'].includes(w)) : list);
+/* long forms shortened in what is typed, so that either form finds both */
+const SHORTEN = [[/\bmergers (?:and|&) acquisitions\b/i, 'M&A'], [/\bresearch (?:and|&) development\b/i, 'R&D']];
 function parse(query) {
-  const typed = String(query || '').trim();
+  const typed = SHORTEN.reduce((t, [from, to]) => t.replace(from, to), String(query || '').trim());
   const level = levelTyped(typed), core = level && level !== 'intern' ? coreTitle(typed) : typed;
   const all = words(core);
   const role = typed ? roles.clear(typed) || (core !== typed ? roles.clear(core) : null) : null;
@@ -62,13 +72,15 @@ function parse(query) {
     const used = new Set(phrases.flatMap(t => words(t)));
     /* a role's own name ("Procurement & Buying") asks for the role, not for those words in every title */
     const named = roles.norm(core) === roles.norm(role.name);
-    const extra = named ? [] : all.filter(w => !(used.size ? used : own).has(w) && !SENIORITY.has(w));
+    /* "SDR", "BDR" and either written in full are one job, so the longer words add nothing to it */
+    const rep = spelled(typed).includes(' sdr ') ? new Set(REP) : new Set();
+    const extra = named ? [] : all.filter(w => !(used.size ? used : own).has(w) && !SENIORITY.has(w) && !rep.has(w));
     return { kind: 'role', query: typed, core, role, name: role.name, extra, words: all, level, choices: [] };
   }
   /* "PM" could be three jobs: ask, rather than list every title with those letters */
   const short = roles.norm(core).trim();
   const choices = typed ? roles.find(core).filter(x => x.exact || (x.role.short || []).includes(short)).map(x => x.role).filter(r => meta.roles[r.id]).slice(0, 3) : [];
-  return { kind: 'words', query: typed, core, name: typed, words: all, extra: [], level, choices, ambiguous: choices.length > 1 && short.length <= 3 };
+  return { kind: 'words', query: typed, core, name: typed, words: ofLanguage(all), extra: [], level, choices, ambiguous: choices.length > 1 && short.length <= 3 };
 }
 /* the level the list is filtered to: one picked from the list, else the one typed, else all */
 const levelOf = (picked, parsed) => picked || (parsed && parsed.level) || 'any';
@@ -80,7 +92,10 @@ function levelTyped(typed) {
   if (/ (senior|staff|principal|lead) /.test(t)) {
     return / manager /.test(t) && !/ (account|program|project|product|community|office|case) manager /.test(t) ? 'manager' : 'senior';
   }
-  return / (junior|entry|associate) /.test(t) ? 'mid' : null;
+  if (/ (junior|entry|associate) /.test(t)) return 'mid';
+  /* a numeral after the job: III and IV are senior, I and II early and mid */
+  if (/ (iii|iv) /.test(t)) return 'senior';
+  return / ii | i $/.test(t) ? 'mid' : null;
 }
 
 /* which files hold the ads for a search. where: "all", "remote" or a state code. */
@@ -116,6 +131,13 @@ const stamp = url => { let h = 2166136261; for (let i = 0; i < url.length; i++) 
 const codeKey = (code, a) => `c:${code}:${a.print}`;
 const hideKeys = a => [...new Set([a.url, a.url && codeKey(stamp(a.url), a), a.code && codeKey(a.code, a), `p:${a.print}`].filter(Boolean))];
 const isHiddenAd = (keys, a) => (a.url ? keys.has(a.url) || keys.has(codeKey(stamp(a.url), a)) : keys.has(a.code ? codeKey(a.code, a) : `p:${a.print}`));
+/* The records of hidden jobs after one card is hidden (added: its record) or shown again (no added); ids are the card's
+   marks and hidden the marks that are left. Two postings that only look alike share one mark, so a record goes only
+   when the card takes in all of its marks, or none of them is left: otherwise its job could not be shown again. */
+const hiddenAfter = (records, ids, hidden, added) => {
+  const still = new Set(hidden);
+  return [...(added ? [added] : []), ...records.filter(r => !r.ids.every(id => ids.includes(id)) && r.ids.some(id => still.has(id)))];
+};
 const sameAd = (entry, a) => {
   if (a.url && entry.url) return a.url === entry.url;
   if (a.code) return !!entry.url && stamp(entry.url) === a.code && (entry.print ? entry.print === a.print : entry.title === a.title && entry.company === a.company);
@@ -126,6 +148,11 @@ const behind = () => Math.max(0, dayNumber(today) - dayNumber(meta.built));   //
 
 const NONE = [];
 /* rows from the files of a plan, as ads; an ad in two files is read once */
+/* 2 in the remote column: a remote job open to these states only, too many of them to be counted in each */
+function reach(codes, remote) {
+  const list = codes ? codes.split(',') : [];
+  return remote === 2 ? { states: [], only: list, remote: true } : { states: list, remote: !!remote };
+}
 function ads(files, need) {
   const seen = new Set(), out = [], late = behind();
   for (const file of files) {
@@ -136,7 +163,7 @@ function ads(files, need) {
         const have = words(r[0]);
         if (!need.every(w => have.includes(w))) continue;
       }
-      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], states: r[3] ? r[3].split(',') : [], remote: !!r[4], age: r[5] + late,
+      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), age: r[5] + late,
         url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE });
     }
   }
@@ -157,7 +184,13 @@ const top = a => a.high || a.low;
 const SAME = [[/ financial planning (?:& )?(?:analysis|analytics) /g, ' fp&a '],
   [/ (?:hrbp|human resources? business partner|people business partner|people partner) /g, ' hr business partner '],
   [/ human resources? /g, ' hr '], [/ talent acquisition /g, ' recruiter '], [/ software developer /g, ' software engineer '],
-  [/ tech writer /g, ' technical writer '], [/ user experience /g, ' ux '], [/ quality assurance /g, ' qa '], [/ sre /g, ' site reliability engineer ']];
+  [/ tech writer /g, ' technical writer '], [/ user experience /g, ' ux '], [/ quality assurance /g, ' qa '], [/ sre /g, ' site reliability engineer '],
+  [/ mergers & acquisitions /g, ' m&a '], [/ research & development /g, ' r&d '], [/ sales & operations planning /g, ' s&op '],
+  [/ governance risk (?:& )?compliance /g, ' grc '], [/ learning & development /g, ' l&d '], [/ lead ?gen /g, ' lead generation '],
+  [/ pmm /g, ' product marketing manager '], [/ tpm /g, ' technical program manager '], [/ csm /g, ' customer success manager '],
+  [/ client success /g, ' customer success '],
+  /* a sales or business development rep goes by SDR or BDR */
+  [/ (?:sdr|bdr)(?: (?:sdr|bdr))? /g, ' sdr '], [/ (?:sales|business) development (?:representative|rep) /g, '$& sdr ']];
 const spellings = new Map();
 function spelled(title) {
   let out = spellings.get(title);
@@ -180,10 +213,12 @@ function closeness(parsed) {
   const ranks = RANKS.filter(([w, re]) => re.test(typed) && !job.has(w) && !(w === 'manager' && (!parsed.role || role.includes(w))));
   /* the words of the job itself, as typed; a short form such as "PM" stands for the role's name */
   const short = parsed.role && (parsed.role.short || []).includes(spelled(parsed.core || parsed.query).trim());
-  const own = short ? role : words(typed).filter(w => job.has(w) || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
+  const long = typed.includes(' sdr ') ? REP : [];
+  const own = short ? role : (parsed.role ? x => x : ofLanguage)(words(typed)).filter(w => !long.includes(w) && (job.has(w) || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w))));
+  const together = / lead generation /.test(typed);        // one job, not "market lead, demand generation"
   return title => {
     const text = spelled(title), have = words(text);
-    if (!own.every(w => have.includes(w))) return 2;
+    if (!own.every(w => have.includes(w)) || (together && !/ lead generation /.test(text))) return 2;
     return ranks.every(([, re]) => re.test(text)) ? 0 : 1;
   };
 }
@@ -196,20 +231,34 @@ function counts(parsed, picked) {
 
 /* Staffing and recruiting firms post for other companies. Known by a word in the name, or by name. The list was made
    from the employers in the ads, so it misses some: add to it as they turn up. */
-const AGENCY_WORDS = /\b(staffing|recruiting|recruitment|recruiters?|talent (solutions|search|partners)|executive search|search (group|partners)|personnel services)\b/i;
-const AGENCIES = new Set(['actalent', 'addison group', 'adecco', 'aerotek', 'akkodis', 'allegis global solutions', 'allegis group', 'apex systems', 'aquent',
-  'aston carter', 'beacon hill', 'better talent', 'blueprint hires', 'cinter career', 'collabera', 'creative circle', 'cybercoders', 'design hire', 'dexian',
-  'direct counsel', 'experis', 'experthiring', 'glocomms', 'harnham', 'harrison consulting solutions', 'hays', 'insight global', 'jobot', 'judge group',
-  'kelly services', 'kforce', 'kimmel & associates', 'lasalle network', 'manpower', 'manpowergroup', 'mastech digital', 'michael page', 'pagegroup', 'peopleready',
-  'phaidon international', 'randstad', 'randstad north america', 'randstad usa', 'robert half', 'russell tobin', 'selby jennings', 'signature consultants',
-  'stanley reid', 'system one', 'talentburst', 'talentpluto', 'teksystems', 'the judge group', 'vaco', 'vaco by highspring', 'volarify', 'yoh']);
+const AGENCY_WORDS = /\b(staffing|recruiting|recruitment|recruiters?|talent (solutions|search|partners)|executive search|search (group|partners|associates)|personnel services|placement (services?|group|consultants?|partners|agency)|white glove placement|(hiring|hire) solutions|partners personnel|(accurate|frontline|career) personnel)\b|\bsearch( llc| inc)?\.?$/i;
+const AGENCIES = new Set(['24 seven', 'actalent', 'addison group', 'adecco', 'aditi consulting', 'aerotek', 'akkodis', 'allegis global solutions', 'allegis group',
+  'amerit consulting', 'anderson frank', 'apex systems', 'appleone', 'aquent', 'arise carestaff', 'artech', 'ascendo resources', 'aston carter',
+  'atlas search', 'atrium', 'austin fraser', 'bartech', 'best employment solutions', 'beacon hill', 'beacon hill staffing group', 'beacon resources', 'better talent', 'bloom talent',
+  'blueprint hires', 'boyden', 'brooksource', 'cella', 'cinter career', 'cloud talent', 'collabera', 'compunnel', 'cowen partners', 'cpg talent management',
+  'creative circle', 'cybercoders', 'daversa partners', 'dawar consulting', 'design hire', 'designworks talent', 'dexian', 'dhr global', 'direct counsel',
+  'diversified search group', 'dsj global', 'egon zehnder', 'eight eleven group', 'eliassen group', 'employbridge', 'epm scientific', 'ewake talent', 'essential employment services', 'experis',
+  'experthiring', 'express employment professionals', 'fm talent', 'focus employment solutions', 'forrest solutions', 'g a rogers & associates', 'ga rogers', 'genesis10', 'glocap', 'glocomms',
+  'green key', 'green key resources', 'harnham', 'harrison consulting solutions', 'hays', 'heidrick & struggles', 'hirequest', 'hirewell', 'hoa talent',
+  'horizontal talent', 'huxley', 'iconma', 'ignite human capital', 'innova solutions', 'insight global', 'isaacson miller', 'iworkforce solutions',
+  'jefferson frank', 'jefferson wells', 'jm search', 'job mobz', 'jobot', 'jobspring partners', 'judge group', 'kelly', 'kelly services', 'kforce',
+  'kimmel & associates', 'kingsley gate', 'korn ferry', 'korn ferry international', 'la fosse', 'lancesoft', 'larson maddox', 'lasalle network', 'ledgent', 'lhh',
+  'lucas group', 'lvi associates', 'manpower', 'manpowergroup', 'mason frank', 'mastech digital', 'medix', 'michael page', 'mindlance', 'mitchell martin', 'modis',
+  'mondo', 'morgan mckinley', 'net2source', 'nicoll curtin', 'nigel frank', 'odgers berndtson', 'officeteam', 'oliver james', 'onward search',
+  'oxford global resources', 'pagegroup', 'parker & lynch', 'parker + lynch', 'peopleready', 'phaidon international', 'procom', 'prolink', 'pyramid consulting',
+  'randstad', 'randstad north america', 'randstad usa', 'riviera partners', 'robert half', 'robert walters', 'rose international', 'roth staffing',
+  'russell reynolds', 'russell reynolds associates', 'russell tobin', 'selby jennings', 'signature consultants', 'slone partners', 'sni companies', 'solomon page',
+  'sparks group', 'spencer stuart', 'stanley reid', 'stanton chase', 'sthree', 'sustainable talent', 'system one', 'talentburst', 'talentpluto', 'tandym group',
+  'teksystems', 'tenth revolution group', 'the judge group', 'the panther group', 'true search', 'trueblue', 'us tech solutions', 'vaco', 'vaco by highspring',
+  'volarify', 'washington frank', 'waypoint human capital', 'weekday ai', 'winston resources', 'wittkieffer', 'workbridge associates', 'yoh', 'zachary piper',
+  'zachary piper solutions', 'zipstaff', 'zrg partners']);
 const plainName = name => String(name).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim().replace(/(?: (?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|us|usa))+$/, '');
 const agencies = new Map();
 function isAgency(company) {
   let out = agencies.get(company);
   if (out === undefined) {
     const name = String(company).replace(/\([^)]*\)/g, ' ');          // "(Nursing Recruiting)" is a hospital's own team
-    agencies.set(company, out = AGENCIES.has(plainName(name)) || (AGENCY_WORDS.test(name) && !/campus recruit/i.test(name)));
+    agencies.set(company, out = AGENCIES.has(plainName(name)) || (AGENCY_WORDS.test(name) && !/campus recruit|superintendent search/i.test(name)));
   }
   return out;
 }
@@ -220,7 +269,7 @@ function filter(list, f) {
   const group = LEVEL_GROUPS.find(g => g.id === f.level) || LEVEL_GROUPS[0];
   return list.filter(a => {
     if (f.where === 'remote') { if (!a.remote) return false; }
-    else if (f.where !== 'all' && !(a.states.includes(f.where) || (f.withRemote && a.remote && !a.states.length))) return false;
+    else if (f.where !== 'all' && !(a.states.includes(f.where) || (f.withRemote && a.remote && !a.states.length && (!a.only || a.only.includes(f.where))))) return false;
     if (a.age > f.days) return false;
     if (group.levels ? !group.levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
     if (f.company && a.company !== f.company) return false;
@@ -314,7 +363,8 @@ function payStats(list) {
   }
   if (by.size < 5) return null;
   const each = [...by.values()].map(v => middle(v.sort((x, y) => x - y), 0.5)).sort((x, y) => x - y);
-  return { employers: by.size, ads: used, p25: middle(each, 0.25), median: middle(each, 0.5), p75: middle(each, 0.75) };
+  /* of: every employer in the list, whether or not its ads give pay */
+  return { employers: by.size, of: new Set(list.map(a => a.company)).size, ads: used, p25: middle(each, 0.25), median: middle(each, 0.5), p75: middle(each, 0.75) };
 }
 
 function companies(cards, limit = 15) {
@@ -363,13 +413,14 @@ function respell(query) {
 /* Which of Indeed's sectors a title's market figures come from. The first rule that fits wins.
    close: false where the sector is only the nearest one Indeed has. */
 const SECTORS = [
-  [/business (operations|strategy)|chief of staff|strategy (&|and) operations|operations strategy|corporate strategy/, 'pm', false],
-  [/product (manager|management|owner|operations|lead)|manager,? product|head of product|director of product/, 'pm', false],
+  /* no field matches these: two neighbours are shown, as rough guides */
+  [/business (operations|strategy)|chief of staff|strategy (&|and) operations|operations strategy|corporate strategy/, 'pm', false, 'mgmt'],
+  [/product (manager|management|owner|operations|lead)|manager,? product|head of product|director of product/, 'pm', false, 'software'],
   [/solution(s)? architect|cloud architect|enterprise architect|technical architect|systems? (analyst|architect)|salesforce|\berp\b|\bsap\b|workday|business analyst|security|cybersecurity|\bit (manager|director|analyst|business)/, 'itsys', true],
   [/devops|\bsre\b|site reliability|network|help desk|\bit support|system(s)? administrator|infrastructure|cloud engineer|data center/, 'itops', true],
-  [/supply chain|logistics|procurement|\bbuyer\b|material|inventory|demand planner|supply planner|sourcing/, 'logistics', true],
+  [/supply chain|logistics|procurement|\bbuyer\b|material|inventory|demand planner|supply planner|sourcing|s&op|sales & operations planning/, 'logistics', true],
   [/sales|account (executive|manager|director)|business development|revenue operations|solutions? (engineer|consultant)/, 'sales', true],
-  [/product marketing|marketing|brand|\bseo\b|growth/, 'marketing', true],
+  [/product marketing|marketing|brand|\bseo\b|growth|demand gen|lead gen/, 'marketing', true],
   [/data|analytics|business intelligence|statistic|machine learning|product analyst/, 'data', true],
   [/software|developer|programmer|full ?stack|front ?end|back ?end|\bqa\b|\bux\b|designer/, 'software', true],
   [/communications|content|writer|editor|social media|public relations/, 'media', true],
@@ -377,19 +428,19 @@ const SECTORS = [
   [/recruit|talent|human resources|\bhr\b|people (partner|operations)|compensation|benefits|learning (&|and) development/, 'hr', true],
   [/accountant|accounting|controller|payroll|\btax\b|audit|bookkeep/, 'accounting', true],
   [/insurance|underwrit|claims|actuar/, 'insurance', true],
-  [/financ|fp ?& ?a|investment|\brisk\b|credit|treasury|banker|banking/, 'finance', true],
-  [/legal|counsel|attorney|paralegal|compliance/, 'legal', true],
+  [/financ|fp ?& ?a|investment|\brisk\b|credit|treasury|banker|banking|m&a|mergers/, 'finance', true],
+  [/legal|counsel|attorney|paralegal|compliance|\bgrc\b/, 'legal', true],
   [/executive assistant|administrative|office manager|receptionist|secretary/, 'admin', true],
   [/program|project|scrum|\bpmo\b/, 'pm', true],
   [/mechanical/, 'mecheng', true], [/electrical|hardware/, 'eleceng', true], [/civil|structural/, 'civeng', true],
   [/manufacturing|production/, 'production', true], [/industrial|process engineer|quality engineer|systems engineer/, 'indeng', true],
-  [/scientist|research|laboratory/, 'science', true], [/architect/, 'architecture', true],
+  [/scientist|research|laboratory|r&d/, 'science', true], [/architect/, 'architecture', true],
   [/operations|general manager/, 'mgmt', true],
 ];
 function sectorFor(parsed) {
   const text = roles.norm(parsed.role ? `${parsed.name} ${parsed.extra.join(' ')}` : parsed.query).trim();
   const hit = SECTORS.find(([re]) => re.test(text));
-  if (hit) return { slug: hit[1], close: hit[2] };
+  if (hit) return { slug: hit[1], close: hit[2], ...(hit[3] ? { also: hit[3] } : {}) };
   return parsed.role && parsed.role.field ? { slug: parsed.role.field, close: true } : null;
 }
 
@@ -450,7 +501,7 @@ function skillAds(file, ids) {
   file.r.forEach((r, at) => {
     if (!wanted.every(n => r[10].includes(n))) return;
     const company = file.c[r[1]];
-    out.push({ title: r[0], company, states: r[2] ? r[2].split(',') : [], remote: !!r[3], age: r[4] + late, level: r[5], low: r[6], high: r[7],
+    out.push({ title: r[0], company, ...reach(r[2], r[3]), age: r[4] + late, level: r[5], low: r[6], high: r[7],
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
       /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
          saving hold; code is there when another posting has the same print, and tells them apart */
@@ -497,14 +548,24 @@ function skillOrder(cards, ids, core) {
   return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: core.has(card.role) || names(card.title) ? 0 : 1 }))
     .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
 }
+/* The best match order of a title search, within one tier of closeness. The same stretches of days as above. Within
+   one, an employer's own ad comes before a staffing firm's, then a title holding the typed words as typed before one
+   that only has them all. */
+function bestOrder(cards, parsed) {
+  const typed = spelled(parsed.core || parsed.query).trim();
+  const behind = c => (isAgency(c.company) ? 2 : 0) + (spelled(c.title).includes(` ${typed} `) ? 0 : 1);
+  return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: behind(card) }))
+    .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
+}
 /* The skills a card names in a skill search: those searched for, then up to two more that this ad asks for, the ones
    most of the results also ask for first. Four at most. A broad tag is left out beside a tool that is one kind of it.
    often: skillTally of the results. */
 const skillTally = cards => { const by = new Map(); for (const c of cards) for (const n of c.skills) by.set(n, (by.get(n) || 0) + 1); return by; };
 function preview(card, ids, often) {
+  const room = ids.length ? 2 : 4;                       // with nothing searched for, the card has room for four
   const has = new Set([...ids, ...card.skills.map(n => SKILLS[n].id)]);
   const more = card.skills.filter(n => !ids.includes(SKILLS[n].id) && !(COVERED_BY[SKILLS[n].id] || []).some(x => has.has(x)))
-    .sort((a, b) => (often.get(b) || 0) - (often.get(a) || 0) || a - b).slice(0, 2);
+    .sort((a, b) => (often.get(b) || 0) - (often.get(a) || 0) || a - b).slice(0, room);
   return [...ids, ...more.map(n => SKILLS[n].id)].slice(0, 4).map(id => ({ name: skillName(id), searched: ids.includes(id) }));
 }
 /* the other skills these jobs ask for, commonest first: each count is what adding it would leave */
@@ -519,8 +580,8 @@ function paired(cards, ids, limit = 5) {
 
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { stamp, hideKeys, isHiddenAd, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
-  isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, MOST };
+return { stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+  isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 
 /* Things the page works out about someone's own figures and reminders. Nothing is sent anywhere. */
@@ -570,13 +631,18 @@ window.marketMath = (() => {
   /* within 3% either way is called level: smaller moves than that reverse from month to month */
   const phrase = pct => (Math.abs(pct) < 3 ? 'about the same as' : `${pct > 0 ? 'up' : 'down'} ${Math.abs(Math.round(pct))}% from`);
   const TAX = 0.12;                                      // unemployment pay is taxable; a round figure between 10% and 15%
-  /* Months that cash lasts when a weekly benefit is paid for a number of weeks and then stops. Capped at ten years. */
-  const runway = ({ savings = 0, severance = 0, spend, health = 0, benefit = 0, weeks = 0, taxed = false }) => {
+  /* Months that cash lasts when a weekly benefit is paid for a number of weeks and then stops: what the benefit does
+     not cover comes out of savings while it lasts, then all spending does. Capped at ten years; null when nothing is
+     spent, as there is then nothing to run out. */
+  const runway = ({ savings = 0, severance = 0, spend = 0, health = 0, benefit = 0, weeks = 0, taxed = false }) => {
     const cash = (savings || 0) + (severance || 0), monthly = (benefit || 0) * (52 / 12) * (taxed ? 1 - TAX : 1), span = (weeks || 0) * (12 / 52);
-    spend += health || 0;
+    spend = (spend || 0) + (health || 0);
+    if (!(spend > 0)) return null;
     const short = spend - monthly;                       // what savings must cover each month while the benefit lasts
     const months = short > 0 && cash < short * span ? cash / short : span + (cash - short * span) / spend;
     return Math.min(120, months);
   };
-  return { smooth, since, sincePreCovid, changes, phrase, runway };
+  /* the calendar month the money runs out in, counting from a day: "2027-11" */
+  const runsOut = (months, today) => new Date(Date.parse(`${today}T12:00:00Z`) + months * (365.25 / 12) * 864e5).toISOString().slice(0, 7);
+  return { smooth, since, sincePreCovid, changes, phrase, runway, runsOut };
 })();

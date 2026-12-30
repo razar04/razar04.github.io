@@ -84,7 +84,7 @@ test('a skill ad is matched to its title ad, and postings that look alike carry 
   assert.deepStrictEqual(python('import build_jobs; print(json.dumps([build_jobs.stamp(u) for u in json.load(sys.stdin)]))', links), links.map(T.stamp));
   /* two postings alike in employer, title, states and day: both rows carry a code; a third, alone, does not */
   const rows = python(`import build_jobs, datetime, types
-ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', skills=(0,), url='https://example.com/' + n, place=p)
+ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), url='https://example.com/' + n, place=p)
        for n, s, p in json.load(sys.stdin)]
 files = {}; build_jobs.skill_files(ads, datetime.date(2026, 12, 28), {'Data Analyst': []}, files)
 print(json.dumps(next(v['r'] for k, v in files.items() if k.count('/') == 1)))`, [['1', 'ca', 'Santa Rosa'], ['2', 'ca', 'Remote'], ['3', 'ny', 'Albany']]);
@@ -106,6 +106,18 @@ test('two postings whose links give the same short code stay two postings', () =
   /* hidden from a skill search before its link was read, and met again with it */
   assert.ok(S.isHiddenAd(new Set(S.hideKeys(unread(one))), one));
   assert.ok(!S.isHiddenAd(new Set(S.hideKeys(unread(one))), two));
+  /* hiding the second of two look-alikes keeps the first one's record, so each can be shown again on its own */
+  const twins = ['1', '2'].map(n => ({ url: `https://example.com/${n}`, print: 'Acme|Senior Staff Accountant|fl|9' }));
+  const [first, second] = twins.map(a => ({ url: a.url, ids: S.hideKeys(a) }));
+  assert.ok(first.ids.some(id => second.ids.includes(id)));          // they do share a mark
+  const both = [...second.ids, ...first.ids.filter(id => !second.ids.includes(id))];
+  const records = S.hiddenAfter([first], second.ids, both, second);
+  assert.deepStrictEqual(records, [second, first]);
+  const left = both.filter(id => !second.ids.includes(id));
+  assert.deepStrictEqual(S.hiddenAfter(records, second.ids, left), [first]);
+  assert.ok(S.isHiddenAd(new Set(left), twins[0]) && !S.isHiddenAd(new Set(left), twins[1]));
+  /* a card that has taken in a posting hidden before replaces that posting's record */
+  assert.deepStrictEqual(S.hiddenAfter([first], both, both, { ids: both }), [{ ids: both }]);
 });
 
 test('a rank word that is part of the job does not set the level in the collector either', () => {

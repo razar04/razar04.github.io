@@ -66,6 +66,11 @@ assert part.remote and list(part.states) == ["tx"], part   # listed wider than i
 for open_title in ("Project Manager, Kansas City Region", "Account Manager - Remote OK", "Remote MA Sales Manager", "Manager, IT/OR Systems", "Product Manager, Remote"):
     (anywhere,) = collect(record(open_title, location="Remote - US"))
     assert anywhere.remote and not anywhere.states, anywhere
+# remote in nine states: offered in those, counted in none of them
+nine = "Remote - Texas | Remote - Oklahoma | Remote - Ohio | Remote - Utah | Remote - Iowa | Remote - Idaho | Remote - Maine | Remote - Nevada | Remote - Kansas"
+(wide,) = collect(record("Claims Analyst", location=nine))
+assert wide.remote and not wide.states and len(wide.only) == 9 and wide.place == "Remote · 9 states", wide
+assert build_jobs.pack([wide], [0])["r"][0][3:5] == [",".join(wide.only), 2]
 (owed,) = collect(record("Accounting Manager (AR)", location="Liberal, KS"))
 assert list(owed.states) == ["ks"], owed                       # receivables, not Arkansas
 (field,) = collect(record(low=100000, high=140000))
@@ -77,6 +82,23 @@ assert (none.low, none.high, none.source) == (0, 0, 0), none
 assert pay_text.read("We manage $2,000,000 - $5,000,000 in revenue.") is None
 assert build_jobs.yearly(50, 60, "USD", "HOUR") == (104000, 124800, "h")
 assert build_jobs.yearly(5, 900000, "USD", "YEAR") is None
+assert build_jobs.yearly(53000, 64000, "USD", "MONTH") is None                      # a year's figure filed as a month's
+assert build_jobs.yearly(8000, 9000, "USD", "MONTH") == (96000, 108000, "")
+assert build_jobs.yearly(13, 20, "USD", "HOUR") is None and build_jobs.yearly(200, 300, "USD", "HOUR") is None
+assert build_jobs.yearly(25000, 27000, "USD", "YEAR") is None
+assert build_jobs.yearly(760000, 800000, "USD", "YEAR", "Account Executive") is None
+assert build_jobs.yearly(750000, 825000, "USD", "YEAR", "Chief Financial Officer") == (750000, 825000, "")
+assert build_jobs.yearly(700000, 700000, "USD", "YEAR", "Account Payable Specialist") is None          # one figure, far too high
+assert build_jobs.yearly(652293, None, "USD", "YEAR", "Sr. Coordinator") is None
+assert build_jobs.yearly(400000, 400000, "USD", "YEAR", "Strategic Account Executive") == (400000, 400000, "")
+assert build_jobs.yearly(600000, 700000, "USD", "YEAR", "Anesthesia Medical Director") == (600000, 700000, "")
+import listings
+assert listings.level("Title IV Specialist") == listings.level("Title Specialist") != listings.level("Engineer IV")
+assert pay_text.read("Salary Range - $180 - $190") is None
+assert pay_text.read("Pay: $180 - $190 per hour") == (180.0, 190.0, "HOUR")
+assert pay_text.read("The salary range in Canada is CA$120,000 - CA$140,000 per year.") is None
+assert pay_text.read("Salary: CAD $90,000 - $110,000 per year.") is None and pay_text.read("salary (cad): $90,000 - $110,000 per year.") is None
+assert pay_text.read("Canada: base salary $144,000 - $180,000 CAD. United States: base salary $130,000 - $160,000 USD.") == (130000.0, 160000.0, "YEAR")
 assert build_jobs.yearly(100000, 120000, "EUR", "YEAR") is None
 
 # Raw location text never reaches a card.

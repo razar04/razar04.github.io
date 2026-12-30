@@ -122,7 +122,8 @@ test('an ad read from two files counts once, and ages as the files get older', (
 test('each kind of title reads its market figures from a sensible field', () => {
   const sector = q => S.sectorFor(S.parse(q));
   assert.deepStrictEqual(sector('Solutions Architect'), { slug: 'itsys', close: true });
-  assert.deepStrictEqual(sector('Business Operations Manager'), { slug: 'pm', close: false });
+  assert.deepStrictEqual(sector('Business Operations Manager'), { slug: 'pm', close: false, also: 'mgmt' });
+  assert.deepStrictEqual(sector('Product Manager'), { slug: 'pm', close: false, also: 'software' });
   assert.strictEqual(sector('Supply Chain Planner').slug, 'logistics');
   assert.strictEqual(sector('Product Analyst').slug, 'data');
   assert.strictEqual(sector('Sales Manager').slug, 'sales');
@@ -203,6 +204,18 @@ test('the runway spends the benefit while it lasts, then savings alone', () => {
   close(math.runway({ savings: 1e9, spend: 1 }), 120);
 });
 
+test('the runway holds in the hard cases, and says when the money runs out', () => {
+  const near = (got, want) => assert.ok(Math.abs(got - want) < 0.05, `${got} is not ${want}`);
+  const ui = { benefit: 450, weeks: 26, taxed: true };
+  near(math.runway({ savings: 3000, spend: 4500, ...ui }), 1.08);       // benefit not yet paid is not money in hand
+  near(math.runway({ savings: 30000, severance: 12000, spend: 4500, health: 700, ...ui }), 10.06);
+  assert.strictEqual(math.runway({ spend: 4500, ...ui }), 0);
+  near(math.runway({ savings: 10000, spend: 1500, ...ui }), 13.53);     // the benefit covers everything while it lasts
+  assert.strictEqual(math.runway({ savings: 5000 }), null, 'no spending, no figure');
+  assert.strictEqual(math.runway({ savings: 5000, spend: 0 }), null);
+  assert.strictEqual(math.runsOut(10.1, '2026-12-30'), '2027-11');
+});
+
 /* Five kinds of worker against the real files. Skipped where the files have not been built. */
 const built = fs.existsSync(path.join(MARKET, 'data', 'jobs', 'meta.json'));
 test('five searches against the built files give whole, ordered results', { skip: !built && 'market/data/jobs is not built' }, () => {
@@ -224,4 +237,56 @@ test('five searches against the built files give whole, ordered results', { skip
     assert.ok(rich.every(a => (a.high || a.low) >= 140000), `${query}: pay filter`);
     assert.ok(real.filter(list, { where, days: 30, level: 'any' }).every(a => a.level !== 0), `${query}: internships`);
   }
+});
+
+test('short forms and long forms of a job find each other', () => {
+  const T = createSearch({ ...META, words: { analyst: 9000 }, split: [], roles: { 'business-development': 1, 'product-marketing': 1, 'program-manager': 1, 'risk-compliance': 1 } });
+  const counted = q => { const takes = T.counts(T.parse(q), false); return title => takes(title); };
+  for (const title of ['SDR', 'BDR, Mid-Market', 'Sales Development Representative', 'Business Development Representative (BDR/SDR)']) {
+    assert.ok(counted('SDR')(title), title);
+    assert.ok(counted('BDR')(title), title);
+    assert.ok(counted('Sales Development Representative')(title), title);
+  }
+  assert.ok(!counted('SDR')('Director, Business Development'));
+  assert.ok(counted('Business Development')('Business Development Representative'), 'the longer words still say it');
+  assert.ok(counted('PMM')('Product Marketing Manager, Growth'));
+  assert.ok(counted('TPM')('Senior Technical Program Manager'));
+  assert.ok(counted('GRC Analyst')('Governance, Risk and Compliance Analyst'));
+  assert.deepStrictEqual(T.parse('Mergers and Acquisitions Analyst').words, ['m&a', 'analyst']);
+  assert.ok(counted('M&A Analyst')('Mergers & Acquisitions Analyst'));
+});
+
+test('a developer and an engineer of the same language are one job', () => {
+  for (const typed of ['C++ Developer', 'C++ Engineer']) {
+    const says = S.counts(S.parse(typed), false);
+    for (const title of ['Senior C++ Software Engineer', 'C++ Developer', 'Software Engineer 2 (C/C++)']) assert.ok(says(title), `${typed}: ${title}`);
+    assert.ok(!says('Java Developer'), typed);
+  }
+});
+
+test('a remote job open to many states is offered only in those, and counted in none', () => {
+  const [wide] = S.ads([{ c: ['Acme'], r: [['Analyst', 0, 'Remote · 9 states', 'az,ca,co,ct,de,fl,ga,hi,ia', 2, 1, 'https://x.test/1', 2, 0, 0, 0, '']] }], []);
+  assert.deepStrictEqual([wide.states, wide.remote], [[], true]);
+  const seen = (where, withRemote) => S.filter([wide], { where, days: 30, pay: 0, floor: true, level: 'any', company: '', withRemote }).length;
+  assert.deepStrictEqual([seen('ca', true), seen('ca', false), seen('tx', true), seen('all', false), seen('remote', false)], [1, 0, 0, 1, 1]);
+});
+
+test('look-alikes: a course number is not C#, a federal Title IV is no rank, a sales rep is an SDR', () => {
+  assert.ok(!S.words('Case Coordinator PC# 145').includes('csharp'));
+  assert.ok(S.words('Senior C# Developer').includes('csharp'));
+  assert.strictEqual(S.parse('Title IV Specialist').level, null);
+  assert.ok(!S.counts(S.parse('Title IV Specialist'), false)('Title Specialist'));
+  assert.deepStrictEqual(S.parse('Sales Development Rep').extra, []);
+});
+
+test('rank words that name the job stay in it, and a numeral sets the level', () => {
+  const got = q => { const p = S.parse(q); return [p.level, p.core]; };
+  assert.deepStrictEqual(got('Principal Engineer'), [null, 'Principal Engineer']);
+  assert.deepStrictEqual(got('Senior Principal Engineer'), ['senior', 'Principal Engineer']);
+  assert.strictEqual(S.parse('Product Analyst II').level, 'mid');
+  assert.strictEqual(S.parse('Accountant I').level, 'mid');
+  assert.strictEqual(S.parse('Solutions Architect III').level, 'senior');
+  assert.strictEqual(S.parse('Product Manager IV').level, 'senior');
+  assert.ok(!S.counts(S.parse('Lead Generation Manager'), false)('US Market Lead, Demand Generation Manager'), 'the two words apart are another job');
+  assert.ok(S.counts(S.parse('Lead Generation Manager'), false)('Lead Gen Manager'));
 });
