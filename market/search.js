@@ -55,7 +55,8 @@ function parse(query) {
   const level = levelTyped(typed), core = level && level !== 'intern' ? coreTitle(typed) : typed;
   const all = words(core);
   const role = typed ? roles.clear(typed) || (core !== typed ? roles.clear(core) : null) : null;
-  if (role && meta.roles[role.id]) {
+  /* a role's job titles never hold its notJob words, so a search that types one is a search by words */
+  if (role && meta.roles[role.id] && !(role.notJob || []).some(w => roles.norm(typed).includes(` ${w} `))) {
     const own = new Set([role.name, ...role.titles].flatMap(words));
     const phrases = role.titles.map(t => roles.norm(t)).filter(t => roles.norm(typed).includes(t));
     const used = new Set(phrases.flatMap(t => words(t)));
@@ -469,6 +470,18 @@ const COVERED_BY = {
   'project-management': ['pmp'], 'process-improvement': ['lean', 'six-sigma'], cicd: ['jenkins'], hris: ['workday', 'adp', 'ukg'], siem: ['splunk'],
   javascript: ['typescript', 'react', 'angular', 'vue', 'nodejs'], java: ['spring'], csharp: ['dotnet'],
 };
+/* The order of a skill search. Newest first, in stretches of days. Within one stretch, a job comes ahead when its
+   role is one of the search's biggest role groups (core) or its title names a searched skill, and behind when only
+   the ad's wording names them. No field's words are written here: the groups come from the search itself. */
+const STRETCH = [2, 7, 14];
+const stretch = age => { const at = STRETCH.findIndex(days => age <= days); return at < 0 ? STRETCH.length : at; };
+function skillOrder(cards, ids, core) {
+  /* a form of one or two letters is too often another word in a title ("Go-to-Market", "TS/SCI") */
+  const forms = ids.flatMap(id => SPELT[NUMBER.get(id)] || []).filter(form => form.length > 2);
+  const names = title => { const text = ` ${flat(title)} `; return forms.some(form => text.includes(` ${form} `)); };
+  return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: core.has(card.role) || names(card.title) ? 0 : 1 }))
+    .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
+}
 /* the other skills these jobs ask for, commonest first: each count is what adding it would leave */
 function paired(cards, ids, limit = 5) {
   const covered = Object.keys(COVERED_BY).filter(id => COVERED_BY[id].some(x => ids.includes(x)));
@@ -482,7 +495,7 @@ function paired(cards, ids, limit = 5) {
 const hasJobWords = title => inJobWords(title).size > 0;
 
 return { stamp, hideKeys, isHiddenAd, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
-  isAgency, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, MOST };
+  isAgency, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, MOST };
 };
 
 /* Things the page works out about someone's own figures and reminders. Nothing is sent anywhere. */

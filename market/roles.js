@@ -58,6 +58,7 @@ function holds(text, phrase, parts) {
 const LEADS = / (manager|director|head|chief|president|vp|svp|evp|avp|lead(?! gen)) /;
 function phraseIn(role, text, parts, isJob) {
   if ((role.not || []).some(x => within(text, x)) || never.some(x => within(text, x))) return '';
+  if (isJob && (role.notJob || []).some(x => within(text, x))) return '';
   return role.titles.reduce((best, p) => (p.length > best.length && holds(text, p, parts)
     && !(isJob && (role.managersOnly || []).includes(p) && !LEADS.test(text)) ? p : best), '');
 }

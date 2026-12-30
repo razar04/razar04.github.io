@@ -100,4 +100,4 @@ def matches(title):
         return []
     parts = marked(title)
     return [r["id"] for r in ROLES
-            if any(holds(text, p, parts) and (p not in r.get("managersOnly", ()) or LEADS.search(text)) for p in r["titles"]) and not any(f" {x} " in text for x in r.get("not", ()))]
+            if any(holds(text, p, parts) and (p not in r.get("managersOnly", ()) or LEADS.search(text)) for p in r["titles"]) and not any(f" {x} " in text for x in (*r.get("not", ()), *r.get("notJob", ())))]

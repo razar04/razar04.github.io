@@ -292,7 +292,7 @@ function jobCard(card, fresh, why = '') {
   /* an application on record is changed in the saved list, so a tap here can never lose it */
   const later = sent && stage !== 'Applied';
   const flag = later ? `<button type="button" class="tool" data-saved aria-pressed="true" aria-label="${esc(stage)}, open your saved jobs: ${esc(title)}">✓ ${esc(stage)}</button>`
-    : `<button type="button" class="tool" data-applied aria-pressed="${!!sent}" aria-label="${sent ? 'Undo applied' : 'Mark as applied'}: ${esc(title)}">${sent ? (sentCount < total ? `✓ Applied to ${sentCount} of ${total}` : '✓ Applied') : 'Applied?'}</button>`;
+    : `<button type="button" class="tool" data-applied aria-pressed="${!!sent}" aria-label="${sent ? 'Undo applied' : 'Mark as applied'}: ${esc(title)}">${sent ? (sentCount < total ? `✓ Applied to ${sentCount} of ${total}` : '✓ Applied') : 'Applied'}</button>`;
   const mark = sent ? `data-saved aria-pressed="true" aria-label="In your saved jobs as ${esc(stage)}, open the list: ${esc(title)}"`
     : `data-job="${esc(card.url)}" aria-pressed="${!!stage}" aria-label="${stage ? 'Remove from' : 'Add to'} your saved jobs: ${esc(title)}"`;
   const more = card.others.length - LISTED;
@@ -377,9 +377,9 @@ const label = s => { const v = complete(s); return `${v.k ? `${skillsText(S.chos
 function savedSearches() {
   if (!kept.searches.length) return '';
   return `<section class="panel digest"><h2>Your watched searches</h2><ul class="watch">${kept.searches.map((s, i) => `<li>
-    <a href="${esc(address(complete(s)))}" data-go="${i}"><b>${esc(label(s))}</b><span data-new="${i}">Checking…</span></a>
-    <button type="button" class="tool" data-remind="${i}" aria-label="Remind me weekly about ${esc(label(s))}">Remind me weekly</button>
-    <button type="button" class="drop" data-drop="${i}" aria-label="Stop watching ${esc(label(s))}">×</button></li>`).join('')}</ul></section>`;
+    <a href="${esc(address(complete(s)))}" data-go="${i}"><span class="what"><b>${esc(label(s))}</b><span data-new="${i}">Checking…</span></span><span class="chev" aria-hidden="true">›</span></a>
+    <div class="acts"><button type="button" data-remind="${i}" aria-label="Weekly reminder for ${esc(label(s))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/></svg>Weekly reminder</button>
+    <button type="button" data-drop="${i}" aria-label="Remove ${esc(label(s))} from your watched searches">Remove</button></div></li>`).join('')}</ul></section>`;
 }
 const STAGES = ['Saved', 'Applied', 'Interviewing', 'Offer', 'Closed'];
 function savedJobs() {
@@ -410,8 +410,8 @@ function home() {
   return `<div class="home${back ? ' back' : ''}">
     ${savedSearches()}
     <section class="hero">
-      ${back ? '<h1 tabindex="-1">Search another title</h1>' : `<h1 tabindex="-1">Who’s hiring for your job, and how tough is it really?</h1>
-      <p>Any office job title, any state. Every result links to the original posting, and staffing agencies are labelled.</p>`}
+      ${back ? '<h1 tabindex="-1">Start a new search</h1>' : `<h1 tabindex="-1">Who’s hiring for your job, and how tough is it really?</h1>
+      <p>Any office job title, any state. Every result links to the original posting, and staffing agencies are labeled.</p>`}
       ${searchForm(true)}
       <div class="chips examples" aria-label="Examples">${examples()}</div>
       <p class="fine">${num(meta.jobs)} office job ads from ${num(meta.employers)} employers, posted in the ${meta.days} days to ${day(meta.built)}. Free, no sign-up.</p>
@@ -611,7 +611,7 @@ function jobsTab(parsed, f) {
     const exact = shownCards(near.exact), open = near.related.map(x => ({ ...x, card: view(x.card) })).filter(x => x.card);
     const within = open.filter(x => !x.other), outside = open.filter(x => x.other), others = [...within, ...outside];
     const heading = (text, n) => `<li class="group"><h2>${text} <span>${n}</span></h2></li>`;
-    rows = `${exact.length ? heading('Exact matches', exact.length) : ''}${S.spread(exact).map(card => jobCard(card, isNew(card))).join('')}
+    rows = `${S.spread(exact).map(card => jobCard(card, isNew(card))).join('')}
       ${others.slice(0, Math.max(0, shown - exact.length)).map(({ card, why, other }, at) => `${!at && !other ? heading('Closest related roles', `${within.length}${near.more}`) : ''}${other && (!at || !others[at - 1].other) ? heading('Other levels, outside your filter', `${outside.length}`) : ''}${jobCard(card, isNew(card), why)}`).join('')}`;
     total = exact.length + others.length;
     tally = `<p class="tally">Exact matches (${num(exact.length)}) · Closest related roles (${num(within.length)}${near.more})${outside.length ? ` · Other levels (${num(outside.length)})` : ''}</p>`;
@@ -638,18 +638,23 @@ function jobsTab(parsed, f) {
 const ROLE_PILLS = 10;               // roles whose share of the jobs is said aloud
 function rolePills(roles_, total) {
   if (!roles_.length) return '';
-  const pill = r => `<button type="button" class="chip role${state.j === (r.id || 'other') ? ' on' : ''}" data-role="${r.id || 'other'}" aria-pressed="${state.j === (r.id || 'other')}">${esc(r.id ? roleName(r.id) : 'Other titles')} <b>${num(r.jobs)}</b>${r.pay ? ` <small>${k(r.pay.median)}</small>` : ''}</button>`;
+  const pill = r => `<button type="button" class="chip role${state.j === (r.id || 'other') ? ' on' : ''}" data-role="${r.id || 'other'}" aria-pressed="${state.j === (r.id || 'other')}">${esc(r.id ? roles.by[r.id].pill || roleName(r.id) : 'Other titles')} <b>${num(r.jobs)}</b>${r.pay ? ` <small>${k(r.pay.median)}</small>` : ''}</button>`;
   const named = roles_.filter(r => r.id), other = roles_.find(r => !r.id);
   const top = named.slice(0, ROLE_PILLS).reduce((t, r) => t + r.jobs, 0), more = named.slice(ROLE_PILLS), rest = more.reduce((t, r) => t + r.jobs, 0);
   /* one swipeable strip, so the jobs stay near the top of a phone screen */
   return `<section class="pivot"><h2>Roles asking for ${esc(skillsText(chosen()))}</h2>
     <div class="strip2">${[...named, ...(other ? [other] : [])].map(pill).join('')}</div>
-    <p class="fine">${named.length > ROLE_PILLS ? `Top ${ROLE_PILLS}: ${num(top)} of ${num(total)} jobs · ${num(more.length)} more roles: ${num(rest)} · ` : ''}Other titles: ${num(other ? other.jobs : 0)}</p></section>`;
+    <p class="fine">${named.length > ROLE_PILLS ? `Top ${ROLE_PILLS}: ${num(top)} of ${num(total)} jobs · ` : ''}Other titles: ${num(other ? other.jobs : 0)}${named.length > ROLE_PILLS ? ` · <button type="button" class="link" data-allroles aria-expanded="false">${num(more.length)} more roles: ${num(rest)} ▾</button>` : ''}</p></section>`;
 }
 function pairedSkills(list_) {
   if (!list_.length || chosen().length >= S.MOST) return '';
-  return `<section class="pivot"><h2>Often paired with</h2><div class="strip1">${list_.map(x => `<button type="button" class="chip" data-addskill="${x.id}" aria-label="Add ${esc(x.name)}: ${num(x.jobs)} of these jobs ask for it">＋ ${esc(x.name)} <small>${num(x.jobs)}</small></button>`).join('')}</div></section>`;
+  /* one folded line: the skills are a tap away and the first job stays near the top */
+  return `<details class="pair"><summary><span>＋ Pair a skill: ${esc(list_.slice(0, 3).map(x => x.name).join(', '))}</span></summary>
+    <p class="fine">Often asked for in the same ads. Tap one to add it.</p>
+    <div class="strip1">${list_.map(x => `<button type="button" class="chip" data-addskill="${x.id}" aria-label="Add ${esc(x.name)}: ${num(x.jobs)} of these jobs ask for it">＋ ${esc(x.name)} <small>${num(x.jobs)}</small></button>`).join('')}</div></details>`;
 }
+/* the jobs of a skill search, in the order they are listed (see skillOrder) */
+const skillFeed = (cards, groups) => S.skillOrder(cards, chosen(), new Set(groups.filter(r => r.id).slice(0, ROLE_PILLS).map(r => r.id)));
 function skillJobsTab(parsed, f) {
   const { list, cards, fresh, isNew } = f;
   const showing = onlyNew && fresh.length ? fresh : cards;
@@ -662,14 +667,13 @@ function skillJobsTab(parsed, f) {
     return `${controls}${pivot}${paired}<div class="empty"><h2>No ${state.j ? `${esc(roleName(state.j))} ` : ''}jobs ask for ${esc(skillsText(chosen()))} with these filters</h2>
       ${tries.length || chosen().length > 1 ? `<p>Try one of these:</p><div class="chips">${tries.join('')}${chosen().length > 1 ? chosen().map(id => `<button type="button" class="chip" data-unskill="${id}">Without ${esc(S.skillName(id))}</button>`).join('') : ''}</div>` : ''}</div>`;
   }
-  const listed = S.spread(shownCards(showing));
+  const listed = skillFeed(shownCards(showing), f.roles);
   const rows = listed.slice(0, shown).map(card => jobCard(card, isNew(card)));
-  if (paired) rows.splice(3, 0, `<li class="between">${paired}</li>`);
-  return `${controls}${pivot}
+  return `${controls}${pivot}${paired}
     <ul class="jobs">${rows.join('')}</ul>
     ${moreButton(listed.length - shown)}
     ${hiddenList(showing, isNew)}
-    <p class="fine">A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed. A role’s pay is the typical listed midpoint, shown where five or more employers give one.</p>
+    <p class="fine">Grouped by how recently each job was posted: up to 2 days ago, up to a week, up to two weeks, then older. In each group, jobs in the roles that most often ask for these skills, or naming one in the title, come first. A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed. A role’s pay is the typical listed midpoint, shown where five or more employers give one.</p>
     ${elsewhere(parsed.name === skillsText(chosen()) ? chosen().map(S.skillName).join(' ') : `${parsed.name} ${chosen().map(S.skillName).join(' ')}`)}`;
 }
 
@@ -951,7 +955,7 @@ async function skillResults(options) {
     ${list.length ? payLine(inPlace, false) : ''}`;
   if (state.t === 'jobs') {
     const listed = onlyNew && fresh.length ? fresh : cards;
-    try { await addLinks(rare, [...S.spread(shownCards(listed)).slice(0, shown), ...(showHidden ? listed.filter(isHidden) : [])]); }
+    try { await addLinks(rare, [...skillFeed(shownCards(listed), roles_).slice(0, shown), ...(showHidden ? listed.filter(isHidden) : [])]); }
     catch (error) { if (mine === token) app.querySelector('.answer').innerHTML = error.stale ? rebuilt() : failed(); return; }
     if (mine !== token) return;
   }
@@ -1057,7 +1061,7 @@ function wireRunway() {
 /* ---------- drawing ---------- */
 const method = () => `<div class="method"><h1 tabindex="-1">About the data</h1>
   <h2>Jobs</h2><p>Ads posted in the last ${meta.days} days on employers’ own hiring systems, gathered daily by the open <a href="https://github.com/stapply-ai/ats-scrapers" target="_blank" rel="noopener">ats-scrapers</a> dataset. This is a large part of the market, not all of it: many employers use systems it does not read, and Indeed and LinkedIn carry ads it does not.</p>
-  <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up. Staffing and recruiting firms are labelled and left out of the employer ranking; they are known by name, so some will be missed.</p>
+  <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up. Staffing and recruiting firms are labeled and left out of the employer ranking; they are known by name, so some will be missed.</p>
   <h2>Pay</h2><p>${num(meta.paid)} of ${num(meta.jobs)} ads give pay. For ${num(meta.paid_text)} it comes from a range stated in the ad’s wording, read by a program that can get one wrong: check the ad. A figure from a visa filing notice is left out. Nothing is estimated. “Typical” pay takes one figure per employer, then the middle half.</p>
   ${meta.skills ? `<h2>Skills</h2><p>${num(meta.skills.filter(s => s.n).length)} skills are tracked. An ad is tagged with one only when its title or wording names it, with extra care for words that also mean something else. An employer’s ads are not tagged with its own product unless the title names it. Ads that ask for a skill in other words are missed, and an ad that only mentions it in passing can be counted.</p>` : ''}
   <h2>Market figures</h2><p>Job-ad trends: <a href="https://github.com/hiring-lab/job_postings_tracker" target="_blank" rel="noopener">Indeed Hiring Lab</a> (CC BY 4.0). Unemployment, openings, hires and layoffs: Bureau of Labor Statistics through FRED. True rate: LISEP. Government pay: BLS Occupational Employment and Wage Statistics. Announced cuts: Challenger, Gray &amp; Christmas.</p>
@@ -1088,7 +1092,7 @@ function render(options = {}) {
 const entry = card => ({ url: card.url, print: card.print, title: card.title, company: card.company, place: placeText(card), money: payText(card), added: iso(new Date()) });
 /* one listener for every button and in-page link */
 document.addEventListener('click', event => {
-  const hit = event.target.closest('[data-tab],[data-set],[data-days],[data-more],[data-job],[data-hide],[data-applied],[data-showhidden],[data-clear],[data-remind],[data-example],[data-watch],[data-share],[data-state],[data-drop],[data-unsave],[data-go],[data-retry],[data-forget],[data-home],[data-saved],[data-newonly],[data-mode],[data-unskill],[data-addskill],[data-role],[data-broader],[data-reload],[data-pick]');
+  const hit = event.target.closest('[data-tab],[data-set],[data-days],[data-more],[data-job],[data-hide],[data-applied],[data-showhidden],[data-clear],[data-remind],[data-example],[data-watch],[data-share],[data-state],[data-drop],[data-unsave],[data-go],[data-retry],[data-forget],[data-home],[data-saved],[data-newonly],[data-mode],[data-unskill],[data-addskill],[data-role],[data-allroles],[data-broader],[data-reload],[data-pick]');
   if (!hit || event.metaKey || event.ctrlKey || event.shiftKey) return;
   const d = hit.dataset;
   if (hit.tagName === 'A') event.preventDefault();
@@ -1108,6 +1112,10 @@ document.addEventListener('click', event => {
     draft = [...new Set([...chosen(), d.addskill])].slice(0, S.MOST);
     mode = 'skills';
     runSkills(state.w);
+  } else if (d.allroles !== undefined) {
+    const open = hit.closest('.pivot').querySelector('.strip2').classList.toggle('all');
+    hit.setAttribute('aria-expanded', String(open));
+    hit.textContent = hit.textContent.replace(open ? '▾' : '▴', open ? '▴' : '▾');
   } else if (d.role !== undefined) go({ j: state.j === d.role ? '' : d.role, c: '' }, { push: false, focus: `[data-role="${d.role}"]` });
   else if (d.broader !== undefined) go({ b: state.b ? 0 : 1 }, { push: false, focus: '.broader [data-broader]' });
   else if (d.reload !== undefined) location.reload();

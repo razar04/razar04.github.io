@@ -156,3 +156,42 @@ test('the weekly reminder is a calendar file holding the search’s address', ()
   assert.ok(whole.includes(`URL:${url}\r\n`));
   assert.ok(whole.includes('SUMMARY:Check new jobs: Product Manager · NY\\, past 7 days\r\n'), 'commas are escaped');
 });
+
+test('audit and compliance titles are not program management, and a search that types the word still looks for them', () => {
+  const s = createSearch({ ...META, words: { compliance: 500, program: 900, manager: 9000, audit: 200 } });
+  assert.strictEqual(s.parse('Program Manager').role.id, 'program-manager');
+  for (const typed of ['Compliance Program Manager', 'Audit Program Manager', 'Senior Manager, Program Audit']) {
+    const parsed = s.parse(typed);
+    assert.strictEqual(parsed.kind, 'words', typed);
+    assert.ok(parsed.words.includes(typed.includes('Audit') ? 'audit' : 'compliance'), typed);
+  }
+});
+
+test('business operations offers strategy and operations roles before program managers', () => {
+  const order = ROLES.by['business-operations'].related;
+  for (const id of ['strategy-operations', 'operations-manager']) assert.ok(order.indexOf(id) < order.indexOf('program-manager'), id);
+});
+
+test('a skill search puts its biggest role groups and titles naming a skill first among jobs of the same stretch', () => {
+  const skill = (id, name) => ({ id, name, group: 'x', also: [], n: 10 });
+  const s = createSearch({ ...META, skills: [skill('sql', 'SQL'), skill('typescript', 'TypeScript'), skill('go', 'Go')] });
+  const card = (title, age, role = '', company = title) => ({ title, age, role, company });
+  const order = (cards, ids = ['sql']) => s.skillOrder(cards, ids, new Set(['data-analyst'])).map(c => c.title);
+  /* the same stretch: the core role and the title naming the skill pass a newer job that only mentions it */
+  assert.deepStrictEqual(order([card('Liquidity Manager', 0), card('Data Analyst', 2, 'data-analyst'), card('SQL Developer', 1, 'software-engineer'), card('Royalty Accountant', 1, 'accountant')]),
+    ['SQL Developer', 'Data Analyst', 'Liquidity Manager', 'Royalty Accountant']);
+  /* an older stretch never passes a newer one */
+  assert.deepStrictEqual(order([card('Liquidity Manager', 1), card('Data Analyst', 5, 'data-analyst')]), ['Liquidity Manager', 'Data Analyst']);
+  /* one or two letters are too often something else */
+  assert.deepStrictEqual(order([card('Office Lead', 0), card('Engineer (TS/SCI)', 1), card('Go-to-Market Lead', 1)], ['typescript', 'go']), ['Office Lead', 'Engineer (TS/SCI)', 'Go-to-Market Lead']);
+});
+
+/* The publish step runs the tests on the files it is about to publish: if a failed rebuild brought back older files,
+   this stops the publish and leaves the site as it is. */
+const built = require('node:path').join(__dirname, '..', 'market', 'data', 'jobs', 'meta.json');
+test('the built role files hold no title that the role now keeps out', { skip: !require('node:fs').existsSync(built) }, () => {
+  for (const role of ROLES.list.filter(r => r.notJob)) {
+    const held = read(`data/jobs/r/${role.id}.json`).r.map(r => r[0]).filter(title => role.notJob.some(word => ROLES.norm(title).includes(` ${word} `)));
+    assert.deepStrictEqual(held.slice(0, 5), [], `${held.length} in ${role.id}`);
+  }
+});
