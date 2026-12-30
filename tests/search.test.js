@@ -139,6 +139,15 @@ test('changes since earlier dates', () => {
   assert.strictEqual(math.phrase(-12.4), 'down 12% from');
 });
 
+test('a typed level narrows only when it leaves at least ten jobs', () => {
+  assert.strictEqual(S.levelFor('manager', 10), 'manager');
+  assert.strictEqual(S.levelFor('manager', 9), 'any');
+  assert.strictEqual(S.levelFor('senior', 0), 'any');
+  assert.strictEqual(S.levelFor('intern', 3), 'intern');       // "All levels" leaves internships out
+  assert.strictEqual(S.levelFor('intern', 0), 'intern');
+  assert.strictEqual(S.levelFor(null, 500), 'any');
+});
+
 test('the runway spends the benefit while it lasts, then savings alone', () => {
   const close = (got, want) => assert.ok(Math.abs(got - want) < 0.01, `${got} is not ${want}`);
   close(math.runway({ spend: 2000, benefit: 500, weeks: 2 }), 0.5);                      // two weeks of benefit, no savings

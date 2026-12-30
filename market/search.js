@@ -115,6 +115,11 @@ const LEVEL_GROUPS = [
 ];
 const top = a => a.high || a.low;
 
+/* a level word in a title ("Senior Manager ...") narrows the list only when that still leaves this many jobs.
+   Internships are the exception: they are in no other list, so asking for them always shows them. */
+const ENOUGH = 10;
+const levelFor = (typed, there) => (typed === 'intern' || (typed && there >= ENOUGH) ? typed : 'any');
+
 /* filters: {where, days, pay, floor, unlisted, level, company, withRemote}. pay: an ad passes when its range reaches
    that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
@@ -250,7 +255,7 @@ function sectorFor(parsed) {
   return parsed.role && parsed.role.field ? { slug: parsed.role.field, close: true } : null;
 }
 
-return { words, parse, plan, ads, filter, group, spread, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind };
+return { words, parse, plan, ads, filter, group, spread, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, levelFor, behind };
 };
 
 /* Figures read off a weekly series. Each is a mean of four weeks, which evens out single odd weeks. */
