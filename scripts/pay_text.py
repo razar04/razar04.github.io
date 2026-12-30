@@ -25,6 +25,17 @@ WEEK = re.compile(r"per week|a week|weekly|/\s?(?:wk|week)\b", re.I)
 TAG = re.compile(r"<[^>]*>")
 
 
+# a notice placed for a work-visa filing: the figure is what the employer filed, not an offer to the market
+FILING = re.compile(r"(?i)\bindicate\s+job\s+code\b")
+FILING_TERMS = re.compile(r"(?i)foreign\s+(?:degree\s+)?equivalent|equivalent\s+foreign|\bin\s+(?:the\s+)?(?:job|position)\s+offered\b")
+JOB_CODE = re.compile(r"(?i)\breference(?:\s+the)?\s+job\s+code\b")
+
+
+def filing(text):
+    """True for a visa filing notice: it tells applicants to quote a job code, in the wording those notices use."""
+    return bool(FILING.search(text) or (JOB_CODE.search(text) and FILING_TERMS.search(text)))
+
+
 def plain(text):
     """Ad text without its markup. Unescaped twice: several systems escape their HTML a second time."""
     return " ".join(TAG.sub(" ", html.unescape(html.unescape(text or ""))).replace("\xa0", " ").split())

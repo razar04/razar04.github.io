@@ -168,13 +168,28 @@ test('a role’s own name asks for the role and no extra words', () => {
   }
 });
 
-test('a typed level narrows only when it leaves at least ten jobs', () => {
-  assert.strictEqual(S.levelFor('manager', 10), 'manager');
-  assert.strictEqual(S.levelFor('manager', 9), 'any');
-  assert.strictEqual(S.levelFor('senior', 0), 'any');
-  assert.strictEqual(S.levelFor('intern', 3), 'intern');       // "All levels" leaves internships out
-  assert.strictEqual(S.levelFor('intern', 0), 'intern');
-  assert.strictEqual(S.levelFor(null, 500), 'any');
+test('the headline counts the titles that say what was typed; broader ones are separate', () => {
+  const all = createSearch({ ...META, roles: Object.fromEntries(ROLES.list.map(r => [r.id, 100])) });
+  const counted = (query, title, picked = false) => all.counts(all.parse(query), picked)(title);
+  assert.ok(counted('Scrum Master', 'Senior Scrum Master'));
+  assert.ok(!counted('Scrum Master', 'Project Manager'), 'the same role is not the same title');
+  assert.ok(counted('Technical Writer', 'Sr. Technical Writer') && !counted('Technical Writer', 'Copywriter'));
+  assert.ok(counted('Product Analyst', 'Analyst, Product Analytics') && !counted('Product Analyst', 'Data Scientist, Product'));
+  assert.ok(counted('Senior Product Manager', 'Sr. Product Manager') && !counted('Senior Product Manager', 'Product Manager'));
+  assert.ok(counted('Senior Product Manager', 'Product Manager', true), 'a level picked from the list stands in for the word');
+  assert.ok(!counted('Associate Product Manager', 'Product Manager'), '"associate" is part of what was asked for');
+  assert.ok(counted('FP&A', 'Financial Planning & Analysis Lead') && counted('HR Business Partner', 'Senior HRBP'));
+  assert.ok(counted('Recruiter', 'Talent Acquisition Partner') && counted('Software Engineer', 'Software Developer II'));
+  assert.ok(counted('Writing & Content', 'Copywriter'), 'a role’s own name asks for the whole role');
+  assert.ok(counted('Business Operations', 'BizOps Associate') && !counted('Operations Manager', 'Director of Operations'));
+});
+
+test('a range that only reaches the figure is left out until asked for, and no figure is no pay', () => {
+  const list = ads(row('Analyst', 'A', { low: 121000, high: 145000 }), row('Analyst', 'B', { low: 150000, high: 160000 }), row('Analyst', 'C', { source: 3 }));
+  const names = f => S.filter(list, { where: 'all', days: 30, level: 'any', pay: 140000, ...f }).map(a => a.company).sort().join('');
+  assert.strictEqual(names({ floor: true }), 'B');
+  assert.strictEqual(names({ floor: false }), 'AB');
+  assert.strictEqual(names({ floor: true, unlisted: true }), 'BC', 'a visa notice gives no pay to compare');
 });
 
 test('the runway spends the benefit while it lasts, then savings alone', () => {

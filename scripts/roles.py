@@ -74,6 +74,23 @@ def norm(title):
     return text
 
 
+BY = {r["id"]: (n, r) for n, r in enumerate(ROLES)}
+
+
+def primary(title, ids=None):
+    """The one role a title is counted under: the most specific wording, a general role only when nothing else fits.
+    "" for a title that belongs to none."""
+    ids = matches(title) if ids is None else ids
+    if not ids:
+        return ""
+    text = norm(title)
+
+    def score(id):
+        place, role = BY[id]
+        return (not role.get("generic"), max((len(p) for p in role["titles"] if f" {p} " in text), default=0), -place)
+    return max(ids, key=score)
+
+
 def matches(title):
     """The ids of every role the title belongs to, in the order the roles are listed."""
     text = norm(title)

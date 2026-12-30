@@ -125,8 +125,35 @@ assert [build_jobs.office(t) for t in ("Manager In Training - Sanford, ME", "Ass
 
 # A new graduate's job is a job, not an internship.
 assert [build_jobs.listings.level(t) for t in ("New Grad- Software Engineer, Platform", "Software Engineering Intern", "Apprentice Estimator")] == [1, 0, 1]
-assert all(len(row) == 12 for name, data in files.items() if isinstance(data, dict) and "r" in data for row in data["r"])
+assert all(len(row) == 12 for name, data in files.items() if name.startswith(("w/", "r/")) for row in data["r"])
 json.dumps(files)
+
+# Skills: one lean file per skill, newest first, with links and places kept apart in thousands.
+import roles  # noqa: E402
+import skills  # noqa: E402
+
+skilled = collect(record("Data Analyst", text="We need SQL and Tableau.", posted="2026-12-20"),
+                  record("Senior Data Analyst", company="Beta", text="SQL daily.", posted="2026-12-27", location="Austin, TX"),
+                  record("Recruiter", company="Gamma", text="Greet visitors."),
+                  record("Recruiter", company="Salesforce", text="Join Salesforce.", location="Boston, MA"))
+files = build_jobs.index(skilled, TODAY)
+sql, listed = files["s/sql.json"], {s["id"]: s for s in files["meta.json"]["skills"]}
+assert listed["sql"]["n"] == 2 and listed["tableau"]["n"] == 1 and listed["salesforce"]["n"] == 0, "an employer's own product is not a skill it asked for"
+assert "s/salesforce.json" not in files
+assert [row[0] for row in sql["r"]] == ["Senior Data Analyst", "Data Analyst"], sql["r"]
+title, employer, states, remote, age, level, low, high, source, unit, shows, role = sql["r"][0]
+assert (sql["c"][employer], states, age, role) == ("Beta", "tx", 1, "data-analyst"), sql["r"][0]
+assert {skills.IDS[n] for n in sql["r"][1][10]} == {"sql", "tableau"}, sql["r"][1]
+links = files["s/sql/0.json"]
+newest = next(a for a in skilled if a.company == "Beta")
+assert links["b"] == sql["b"] == TODAY.isoformat() and links["r"][0] == [newest.url, "Austin, TX"], links
+assert not [p for p in build_jobs.expected(files) if p not in files]
+assert "s/sql/0.json" in build_jobs.expected(files), "a missing file of links is a broken build"
+
+# A job is counted under one role: the most specific wording, a general one only when nothing else fits.
+for title in ("Data Analyst", "Senior Product Analyst", "Business Systems Analyst"):
+    assert roles.primary(title) in roles.matches(title), title
+assert roles.primary("Data Analyst") == "data-analyst" and roles.primary("Horology Guru") == ""
 
 # A broken download never replaces good files.
 try:

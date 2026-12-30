@@ -89,6 +89,7 @@ function plan(parsed, where) {
 const dayNumber = iso => Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5);
 const behind = () => Math.max(0, dayNumber(today) - dayNumber(meta.built));   // days since the files were built
 
+const NONE = [];
 /* rows from the files of a plan, as ads; an ad in two files is read once */
 function ads(files, need) {
   const seen = new Set(), out = [], late = behind();
@@ -101,7 +102,7 @@ function ads(files, need) {
         if (!need.every(w => have.includes(w))) continue;
       }
       out.push({ title: r[0], company: file.c[r[1]], place: r[2], states: r[3] ? r[3].split(',') : [], remote: !!r[4], age: r[5] + late,
-        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h' });
+        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE });
     }
   }
   return out.sort((a, b) => a.age - b.age);
@@ -117,30 +118,46 @@ const LEVEL_GROUPS = [
 ];
 const top = a => a.high || a.low;
 
+/* spellings of one title, so "FP&A" also counts "Financial Planning & Analysis" */
+const SAME = [[/ financial planning (?:& )?(?:analysis|analytics) /g, ' fp&a '],
+  [/ (?:hrbp|human resources? business partner|people business partner|people partner) /g, ' hr business partner '],
+  [/ human resources? /g, ' hr '], [/ talent acquisition /g, ' recruiter '], [/ software developer /g, ' software engineer '],
+  [/ tech writer /g, ' technical writer '], [/ user experience /g, ' ux '], [/ quality assurance /g, ' qa '], [/ sre /g, ' site reliability engineer ']];
+const spellings = new Map();
+function spelled(title) {
+  let out = spellings.get(title);
+  if (out === undefined) spellings.set(title, out = SAME.reduce((t, [from, to]) => t.replace(from, to), roles.norm(title)));
+  return out;
+}
+
 /* How close a job title is to the one typed: 0 has its words and the rank typed with them ("senior"), 1 has the
    words without that rank, 2 is another title the role takes in (a data scientist under "product analyst"). */
-const RANKS = [['senior', / senior /], ['junior', / junior /], ['lead', / lead /], ['principal', / principal /], ['staff', / staff /],
+const RANKS = [['senior', / senior /], ['junior', / junior /], ['associate', / associate /], ['entry', / entry /], ['lead', / lead /], ['principal', / principal /], ['staff', / staff /],
   ['director', / director /], ['vp', / (vp|vice president) /], ['head', / head /], ['manager', / manager /]];
 const NOT_CORE = new Set('lead principal staff director vp vice president head chief associate entry level mid intern internship'.split(' '));
+/* a role's own name that is not one of its titles ("Writing & Content") asks for the whole role */
+const wholeRole = parsed => !!parsed.role && roles.norm(parsed.query) === roles.norm(parsed.role.name)
+  && !parsed.role.titles.some(t => roles.norm(t) === roles.norm(parsed.role.name));
 function closeness(parsed) {
-  const typed = roles.norm(parsed.query), whole = typed.includes(' chief of staff ');    // there the rank words are the job
+  if (wholeRole(parsed)) return () => 0;
+  const typed = spelled(parsed.query), whole = typed.includes(' chief of staff ');    // there the rank words are the job
   const role = parsed.role ? [...words(parsed.role.name), ...parsed.extra] : [];
   const ranks = RANKS.filter(([w, re]) => re.test(typed) && !(whole && w === 'staff') && !(w === 'manager' && (!parsed.role || role.includes(w))));
   /* the words of the job itself, as typed; a short form such as "PM" stands for the role's name */
   const short = parsed.role && (parsed.role.short || []).includes(typed.trim());
-  const own = short ? role : words(parsed.query).filter(w => whole || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
+  const own = short ? role : words(typed).filter(w => whole || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
   return title => {
-    const have = words(title);
+    const text = spelled(title), have = words(text);
     if (!own.every(w => have.includes(w))) return 2;
-    const text = roles.norm(title);
     return ranks.every(([, re]) => re.test(text)) ? 0 : 1;
   };
 }
-
-/* a level word in a title ("Senior Manager ...") narrows the list only when that still leaves this many jobs.
-   Internships are the exception: they are in no other list, so asking for them always shows them. */
-const ENOUGH = 10;
-const levelFor = (typed, there) => (typed === 'intern' || (typed && there >= ENOUGH) ? typed : 'any');
+/* The jobs a search counts: titles that say what was typed, rank and all. The rest it found is broader and is
+   listed only when asked for. picked: a level was chosen from the list, which then stands in for the rank typed. */
+function counts(parsed, picked) {
+  const close = closeness(parsed), most = picked ? 1 : 0;
+  return title => close(title) <= most;
+}
 
 /* filters: {where, days, pay, floor, unlisted, level, company, withRemote}. pay: an ad passes when its range reaches
    that figure, or with floor when the whole range starts there. */
@@ -152,7 +169,7 @@ function filter(list, f) {
     if (a.age > f.days) return false;
     if (group.levels ? !group.levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
     if (f.company && a.company !== f.company) return false;
-    if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !a.source))) return false;
+    if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !top(a)))) return false;
     return true;
   });
 }
@@ -161,7 +178,7 @@ function filter(list, f) {
 function group(list) {
   const cards = new Map();
   for (const a of list) {
-    const key = a.company.toLowerCase() + '|' + roles.norm(a.title);
+    const key = a.company.toLowerCase() + '|' + (a.normed ??= roles.norm(a.title));
     const card = cards.get(key);
     if (!card) { cards.set(key, { ...a, key, others: [] }); continue; }
     card.others.push(a);
@@ -277,7 +294,100 @@ function sectorFor(parsed) {
   return parsed.role && parsed.role.field ? { slug: parsed.role.field, close: true } : null;
 }
 
-return { words, parse, plan, ads, filter, group, spread, closeness, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, levelFor, behind };
+/* ---------- search by skills ---------- */
+/* The build tags each ad with the skills its words show, and writes one lean file per skill: enough to count, filter
+   and rank. A search for several skills reads the rarest one's file and keeps the ads that have them all. */
+const SKILLS = meta.skills || [];
+const NUMBER = new Map(SKILLS.map((s, n) => [s.id, n]));
+const MOST = 6;                                         // skills in one search
+const known = id => NUMBER.has(id) && SKILLS[NUMBER.get(id)].n > 0;
+/* "sql,tableau" from an address or a saved search, as the ids that exist, each once */
+const chosenSkills = text => [...new Set(String(text || '').split(','))].filter(known).slice(0, MOST);
+const skillName = id => SKILLS[NUMBER.get(id)].name;
+const skillCount = id => SKILLS[NUMBER.get(id)].n;
+const rarest = ids => ids.reduce((best, id) => (skillCount(id) < skillCount(best) ? id : best));
+
+/* what someone types, and the skill's spellings, in one form: "Node.js" and "node js", "CI/CD" and "ci cd" */
+const flat = text => String(text || '').toLowerCase().replace(/[^a-z0-9+#&]+/g, ' ').replace(/ and /g, ' & ').trim();
+/* every way to type a skill exactly: its name, either half of "Name (SHORT)", its id and its other names */
+const SPELT = SKILLS.map(s => [s.name, ...(s.name.match(/^(.*?)\s*\((.*)\)$/) || []).slice(1), s.id.replace(/-/g, ' '), ...s.also].map(flat));
+/* skills the text could mean, the exact one first and then the commonest; "without" are those already chosen */
+function findSkills(text, without = [], limit = 7) {
+  const typed = flat(text), found = [];
+  if (!typed) return found;
+  SKILLS.forEach((s, n) => {
+    if (!s.n || without.includes(s.id)) return;
+    const spelt = SPELT[n];
+    const score = spelt.includes(typed) ? 0 : spelt.some(x => x.startsWith(typed)) ? 1
+      : typed.length > 1 && spelt.some(x => x.split(' ').some(w => w.startsWith(typed))) ? 2 : null;
+    if (score !== null) found.push({ id: s.id, name: s.name, n: s.n, score });
+  });
+  return found.sort((a, b) => a.score - b.score || b.n - a.n).slice(0, limit);
+}
+const exactSkill = text => { const [first] = findSkills(text); return first && !first.score ? first.id : null; };
+/* "SQL + Tableau" or "sql, excel": each part is a skill of its own, and only an exact name counts. A part that
+   is not one is handed back to be asked about, never swapped for a lookalike. A name that holds a sign, such as
+   C++ or Agile & Scrum, is kept whole wherever it stands: the longest run that is a name wins. */
+function readSkills(text) {
+  const found = [], unknown = [];
+  const read = part => { const id = exactSkill(part); if (id) found.push(id); else if (part) unknown.push(part); };
+  for (const piece of String(text).split(/\s*[,;]\s*/).map(p => p.replace(/\s+(?:\+|&|and)$/i, '').trim()).filter(Boolean)) {
+    const bits = piece.split(/(\s+(?:\+|&|and)\s+|\+(?=\s*[a-z]))/i);      // names at even places, what joins them between
+    for (let i = 0; i < bits.length; i += 2) {
+      let end = bits.length - 1;
+      while (end > i && !exactSkill(bits.slice(i, end + 1).join(''))) end -= 2;
+      const part = bits.slice(i, end + 1).join('').trim(), words = part.split(/\s+/);
+      if (!exactSkill(part) && words.every(exactSkill)) words.forEach(read);      // "sql excel"
+      else read(part);
+      i = end;
+    }
+  }
+  return { found: [...new Set(found)], unknown };
+}
+
+/* the ads of a skill file that have every chosen skill. Links and places come later, for those on screen. */
+function skillAds(file, ids) {
+  const wanted = ids.map(id => NUMBER.get(id)), late = behind(), day = dayNumber(meta.built), out = [];
+  file.r.forEach((r, at) => {
+    if (!wanted.every(n => r[10].includes(n))) return;
+    const company = file.c[r[1]];
+    out.push({ title: r[0], company, states: r[2] ? r[2].split(',') : [], remote: !!r[3], age: r[4] + late, level: r[5], low: r[6], high: r[7],
+      source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
+      /* the same from one day's files to the next, so a watched search knows what it has seen */
+      mark: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+  });
+  return out;
+}
+/* the files of links and places these ads need, and the two put in place */
+const linkFiles = (id, list) => [...new Set(list.map(a => Math.floor(a.at / meta.shard)))].map(n => `s/${id}/${n}.json`);
+function addLinks(list, files) {
+  const by = new Map(files.map(([path, file]) => [path.split('/').pop(), file]));
+  for (const a of list) {
+    const file = by.get(`${Math.floor(a.at / meta.shard)}.json`);
+    [a.url, a.place] = file.r[a.at % meta.shard];
+  }
+}
+
+/* the jobs by the role their title names: most jobs first, "" for titles that name none, and each role's typical
+   pay where enough employers give one */
+function byRole(cards, list) {
+  const by = new Map(), theirs = new Map();
+  for (const c of cards) by.set(c.role, (by.get(c.role) || 0) + 1);
+  for (const a of list) { if (!theirs.has(a.role)) theirs.set(a.role, []); theirs.get(a.role).push(a); }
+  return [...by].map(([id, jobs]) => ({ id, jobs, pay: payStats(theirs.get(id) || []) }))
+    .sort((a, b) => !a.id - !b.id || b.jobs - a.jobs || a.id.localeCompare(b.id));
+}
+/* the other skills these jobs ask for, commonest first: each count is what adding it would leave */
+function paired(cards, ids, limit = 5) {
+  const mine = new Set(ids.map(id => NUMBER.get(id))), by = new Map();
+  for (const c of cards) {
+    for (const n of new Set([c, ...(c.others || [])].flatMap(a => a.skills))) if (!mine.has(n)) by.set(n, (by.get(n) || 0) + 1);
+  }
+  return [...by].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, limit).map(([n, jobs]) => ({ id: SKILLS[n].id, name: SKILLS[n].name, jobs }));
+}
+
+return { words, parse, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+  chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, MOST };
 };
 
 /* Figures read off a weekly series. Each is a mean of four weeks, which evens out single odd weeks. */

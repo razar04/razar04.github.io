@@ -35,6 +35,7 @@ import parquet_columns
 import pay_text
 import places
 import roles
+import skills
 import words
 
 URL = "https://storage.stapply.ai/jobs/v1/all.parquet"
@@ -46,6 +47,7 @@ SPLIT = 30_000      # a word on more ads than this is cut by state
 OWN = 150           # a word on fewer ads than this shares a file with others starting the same way
 SKIP_SOURCES = {"builtin"}            # a job board, not an employer's own hiring system
 FLOOR = 150_000                       # fewer ads than this means something is wrong with the download
+SHARD = 1000                          # how many of a skill's links and places share a file
 STALE = 3                             # days without a single new ad, and the dataset is not being updated
 EMPLOYERS = 15                        # how many of a very common word's employers the page lists and can open
 
@@ -183,7 +185,7 @@ def one_name(companies):
     return {key: max(found, key=lambda name: (found[name], -len(name))) for key, found in seen.items()}
 
 
-Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit")
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills")
 
 
 def collect(records, cities, today):
@@ -217,6 +219,8 @@ def collect(records, cities, today):
         if not pay:
             got = pay_text.read(text) if text else None
             pay, source = (yearly(got[0], got[1], "USD", got[2]) if got else None), 2
+            if pay and pay_text.filing(pay_text.plain(text)):
+                pay, source = (0, 0, ""), 3       # the ad states a figure, but it is a visa filing's, not an offer
         if not pay:
             pay, source = (0, 0, ""), 0
         # a title can say where the job is, against the listing or where the listing says nothing
@@ -234,9 +238,11 @@ def collect(records, cities, today):
             states = ()          # listed in one state and titled for another: shown nationwide only, under neither
         key = (plain(company), roles.norm(title), tuple(states), remote, place)
         was = found.get(key)
-        ad = Ad(company, title, place, tuple(states), remote, max(age, 0), url, listings.level(title), pay[0], pay[1], source, pay[2])
-        if not was or (ad.age, not ad.source) < (was.age, not was.source):     # the newest copy, or one that lists pay
-            found[key] = ad
+        age = max(age, 0)
+        if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
+            continue
+        shows = tuple(skills.read(title, pay_text.plain(text) if text else "", company))      # only for the copy that is kept
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title), pay[0], pay[1], source, pay[2], shows)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))
@@ -247,8 +253,9 @@ def pack(ads, ids):
     employers, rows = {}, []
     for i in ids:
         a = ads[i]
-        rows.append([a.title, employers.setdefault(a.company, len(employers)), a.place, ",".join(a.states), int(a.remote), a.age,
-                     a.url, a.level, a.low, a.high, a.source, a.unit])
+        row = [a.title, employers.setdefault(a.company, len(employers)), a.place, ",".join(a.states), int(a.remote), a.age,
+               a.url, a.level, a.low, a.high, a.source, a.unit]
+        rows.append(row + [list(a.skills)] if a.skills else row)
     return {"c": list(employers), "r": rows}
 
 
@@ -308,6 +315,7 @@ def index(ads, today, split=SPLIT, own=OWN):
         files[f"w/_/{file_name(prefix)}.json"] = pack(ads, sorted(ids))
     for role, ids in by_role.items():
         files[f"r/{role}.json"] = pack(ads, ids)
+    found = skill_files(ads, today, matched, files)
 
     titles, spelled = collections.Counter(), collections.defaultdict(collections.Counter)
     for ad in ads:
@@ -320,12 +328,36 @@ def index(ads, today, split=SPLIT, own=OWN):
     states = collections.Counter(s for ad in ads for s in ad.states)
     files["meta.json"] = {
         "built": today.isoformat(), "days": DAYS, "jobs": len(ads), "employers": len({a.company for a in ads}),
-        "paid": sum(bool(a.source) for a in ads), "paid_text": sum(a.source == 2 for a in ads),
+        "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads),
         "remote": sum(a.remote for a in ads), "states": dict(states), "names": listings.STATES,
         "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
         "roles": {role: len(ids) for role, ids in by_role.items()},
+        "skills": skills.listing(found), "shard": SHARD,
     }
     return files
+
+
+def skill_files(ads, today, matched, files):
+    """For each skill, one lean file of its ads, newest first: enough to count, filter and rank them. Their links and
+    places are in files of a thousand, read only for the jobs on screen. Returns {skill number: how many ads}."""
+    by_skill, primary, built = collections.defaultdict(list), {}, today.isoformat()
+    for i, ad in enumerate(ads):
+        for number in ad.skills:
+            by_skill[number].append(i)
+    for number, ids in by_skill.items():
+        ids.sort(key=lambda i: ads[i].age)            # stable: a day's ads stay in the order they came
+        employers, rows = {}, []
+        for i in ids:
+            a = ads[i]
+            if a.title not in primary:
+                primary[a.title] = roles.primary(a.title, matched[a.title])
+            rows.append([a.title, employers.setdefault(a.company, len(employers)), ",".join(a.states), int(a.remote), a.age,
+                         a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]])
+        name = f"s/{skills.IDS[number]}"
+        files[f"{name}.json"] = {"b": built, "c": list(employers), "r": rows}
+        for n in range(0, len(ids), SHARD):
+            files[f"{name}/{n // SHARD}.json"] = {"b": built, "r": [[ads[i].url, ads[i].place] for i in ids[n:n + SHARD]]}
+    return {number: len(ids) for number, ids in by_skill.items()}
 
 
 def check(ads, files, previous, floor=FLOOR):
@@ -359,6 +391,9 @@ def expected(files):
     one is a broken build."""
     meta = files["meta.json"]
     paths = [f"r/{role}.json" for role in meta["roles"]] + [f"w/_/{bucket}.json" for bucket in meta["buckets"]]
+    for skill in meta["skills"]:
+        if skill["n"]:
+            paths += [f"s/{skill['id']}.json", *(f"s/{skill['id']}/{n}.json" for n in range((skill["n"] - 1) // meta["shard"] + 1))]
     for word in meta["words"]:
         name = file_name(word)
         if word not in meta["split"]:
@@ -409,7 +444,7 @@ def read(path, today):
     while batch := seen.fetchmany(100_000):
         for structured, in batch:
             cities.add(places.parts(structured))
-    text = "case when coalesce(salary_min, 0) <= 0 and coalesce(salary_max, 0) <= 0 then description end" if "description" in columns else "null"
+    text = "description" if "description" in columns else "null"      # for pay the fields do not give, and for skills
     cursor = con.execute(
         "select ats_type, title, company, location, locations, is_remote, url, posted_at, "
         f"salary_min, salary_max, salary_currency, salary_period, {text} from read_parquet(?) "

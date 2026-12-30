@@ -4,7 +4,7 @@ My portfolio, and Bearings, a US job search page at [/market/](https://razar04.g
 
 - `index.html`, `site.css`, `surface.js`: the home page. The terrain is drawn from `market/data/market.json`.
 - `market/`: Bearings. Plain HTML and JavaScript, no build step. `search.js` decides which ads a search means and what they add up to, `charts.js` draws, and `app.js` is the page. `roles.json` says which titles belong to which job role.
-- `scripts/build_jobs.py`: turns the open [ats-scrapers](https://github.com/stapply-ai/ats-scrapers) dataset into the small search files in `market/data/jobs/` (not in git: about 300 MB). Needs `pip install duckdb`; downloads about 4.5 GB. `places.py`, `pay_text.py` and `words.py` read places, stated pay and title words.
+- `scripts/build_jobs.py`: turns the open [ats-scrapers](https://github.com/stapply-ai/ats-scrapers) dataset into the small search files in `market/data/jobs/` (not in git: about 460 MB). Needs `pip install duckdb`; downloads about 4.5 GB. `places.py`, `pay_text.py` and `words.py` read places, stated pay and title words; `skills.py` holds the skill list and the rules for finding each skill in an ad.
 - `scripts/update_data.py`, `scripts/outlook.py`: pull the market figures, check them, and write `market/data/market.json` and `market/data/outlook.json`. If a check fails, nothing is written.
 - `.github/workflows/refresh-data.yml`: rebuilds the jobs daily and the market figures on Mondays and Thursdays, tests, and publishes.
 - `market/data/challenger.json`: announced layoffs, updated by hand from the monthly Challenger, Gray & Christmas report.

@@ -64,6 +64,26 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .find:not(.big) select{padding:0 4px;font-size:14px}
 .find:not(.big) .primary{padding:0;display:grid;place-items:center}
 .find svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.mode{grid-column:1/-1;justify-self:start;display:flex;background:var(--card);border:1px solid var(--line2);border-radius:99px;padding:2px}
+.mode button{border:0;background:none;border-radius:99px;min-height:40px;min-width:76px;padding:0 16px;font-weight:700;font-size:13px;color:var(--ink2)}
+.mode button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.picked{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.hints li small{float:right;color:var(--muted);font-size:12.5px}
+.hints li.none{cursor:default;color:var(--muted);background:none}
+.broader{margin:10px 0 0}
+.broader small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+.broader .chip{text-align:left;padding:8px 14px}
+.pivot{margin-top:14px;min-width:0}
+.pivot h2{font-size:15px}
+.pivot .chips{margin-top:8px;gap:6px}
+.pivot .fine{margin:6px 0 0}
+.pivot .chip{padding:0 12px}
+.chip b{margin-left:4px;font-variant-numeric:tabular-nums}
+.chip small{color:var(--muted);margin-left:4px}
+.chip.on small{color:inherit}
+.rest summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:14px;min-height:40px;display:flex;align-items:center}
+.rest .chips{margin-top:0}
+.job details li.fine{padding:8px 0;border-top:1px solid var(--line)}
 
 /* home */
 .home{max-width:640px;margin:0 auto}
