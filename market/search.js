@@ -40,7 +40,9 @@ function parse(query) {
     const own = new Set([role.name, ...role.titles].flatMap(words));
     const phrases = role.titles.map(t => roles.norm(t)).filter(t => roles.norm(typed).includes(t));
     const used = new Set(phrases.flatMap(t => words(t)));
-    const extra = all.filter(w => !(used.size ? used : own).has(w) && !SENIORITY.has(w));
+    /* a role's own name ("Procurement & Buying") asks for the role, not for those words in every title */
+    const named = roles.norm(typed) === roles.norm(role.name);
+    const extra = named ? [] : all.filter(w => !(used.size ? used : own).has(w) && !SENIORITY.has(w));
     return { kind: 'role', query: typed, role, name: role.name, extra, words: all, level, choices: [] };
   }
   /* "PM" could be three jobs: ask, rather than list every title with those letters */
@@ -114,6 +116,26 @@ const LEVEL_GROUPS = [
   { id: 'intern', label: 'Internships', levels: [0] },
 ];
 const top = a => a.high || a.low;
+
+/* How close a job title is to the one typed: 0 has its words and the rank typed with them ("senior"), 1 has the
+   words without that rank, 2 is another title the role takes in (a data scientist under "product analyst"). */
+const RANKS = [['senior', / senior /], ['junior', / junior /], ['lead', / lead /], ['principal', / principal /], ['staff', / staff /],
+  ['director', / director /], ['vp', / (vp|vice president) /], ['head', / head /], ['manager', / manager /]];
+const NOT_CORE = new Set('lead principal staff director vp vice president head chief associate entry level mid intern internship'.split(' '));
+function closeness(parsed) {
+  const typed = roles.norm(parsed.query), whole = typed.includes(' chief of staff ');    // there the rank words are the job
+  const role = parsed.role ? [...words(parsed.role.name), ...parsed.extra] : [];
+  const ranks = RANKS.filter(([w, re]) => re.test(typed) && !(whole && w === 'staff') && !(w === 'manager' && (!parsed.role || role.includes(w))));
+  /* the words of the job itself, as typed; a short form such as "PM" stands for the role's name */
+  const short = parsed.role && (parsed.role.short || []).includes(typed.trim());
+  const own = short ? role : words(parsed.query).filter(w => whole || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
+  return title => {
+    const have = words(title);
+    if (!own.every(w => have.includes(w))) return 2;
+    const text = roles.norm(title);
+    return ranks.every(([, re]) => re.test(text)) ? 0 : 1;
+  };
+}
 
 /* a level word in a title ("Senior Manager ...") narrows the list only when that still leaves this many jobs.
    Internships are the exception: they are in no other list, so asking for them always shows them. */
@@ -255,25 +277,28 @@ function sectorFor(parsed) {
   return parsed.role && parsed.role.field ? { slug: parsed.role.field, close: true } : null;
 }
 
-return { words, parse, plan, ads, filter, group, spread, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, levelFor, behind };
+return { words, parse, plan, ads, filter, group, spread, closeness, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, levelFor, behind };
 };
 
 /* Figures read off a weekly series. Each is a mean of four weeks, which evens out single odd weeks. */
 window.marketMath = (() => {
   const mean = (v, end) => { const part = v.slice(Math.max(0, end - 3), end + 1); return part.reduce((a, b) => a + b, 0) / part.length; };
   /* percent change from n weeks ago; null when the series is not that long */
+  const smooth = v => v.map((_, i) => Math.round(mean(v, i) * 10) / 10);   // the same four weeks at every point of a chart
   const since = (v, weeks) => (v.length - 1 - weeks < 3 ? null : (mean(v, v.length - 1) / mean(v, v.length - 1 - weeks) - 1) * 100);
-  const sincePreCovid = v => (mean(v, v.length - 1) / 100 - 1) * 100;   // the index is 100 at February 2020
+  const sincePreCovid = v => smooth(v).at(-1) - 100;                    // the index is 100 at February 2020
   const PERIODS = [['1 month ago', 4], ['3 months ago', 13], ['1 year ago', 52], ['2 years ago', 104], ['3 years ago', 156]];
   const changes = v => [...PERIODS.map(([label, weeks]) => ({ label, pct: since(v, weeks) })), { label: 'Before COVID (Feb 2020)', pct: sincePreCovid(v) }];
   /* within 3% either way is called level: smaller moves than that reverse from month to month */
   const phrase = pct => (Math.abs(pct) < 3 ? 'about the same as' : `${pct > 0 ? 'up' : 'down'} ${Math.abs(Math.round(pct))}% from`);
+  const TAX = 0.12;                                      // unemployment pay is taxable; a round figure between 10% and 15%
   /* Months that cash lasts when a weekly benefit is paid for a number of weeks and then stops. Capped at ten years. */
-  const runway = ({ savings = 0, severance = 0, spend, benefit = 0, weeks = 0 }) => {
-    const cash = (savings || 0) + (severance || 0), monthly = (benefit || 0) * (52 / 12), span = (weeks || 0) * (12 / 52);
+  const runway = ({ savings = 0, severance = 0, spend, health = 0, benefit = 0, weeks = 0, taxed = false }) => {
+    const cash = (savings || 0) + (severance || 0), monthly = (benefit || 0) * (52 / 12) * (taxed ? 1 - TAX : 1), span = (weeks || 0) * (12 / 52);
+    spend += health || 0;
     const short = spend - monthly;                       // what savings must cover each month while the benefit lasts
     const months = short > 0 && cash < short * span ? cash / short : span + (cash - short * span) / spend;
     return Math.min(120, months);
   };
-  return { since, sincePreCovid, changes, phrase, runway };
+  return { smooth, since, sincePreCovid, changes, phrase, runway };
 })();

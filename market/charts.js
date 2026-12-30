@@ -32,7 +32,7 @@ function line({ dates, series, unit = '', base = null, label, digits = 0 }) {
     return `<path class="line" style="stroke:var(${s.color})" d="${d}"/><circle cx="${x(last)}" cy="${y(s.values[last])}" r="4" style="fill:var(${s.color})" class="dot"/>`;
   });
   const data = esc(JSON.stringify({ dates, unit, digits, series: series.map(s => ({ name: s.name, color: s.color, values: s.values })), L, R, W }));
-  const legend = series.length > 1 ? `<div class="legend">${series.map(s => `<span><i style="background:var(${s.color})"></i>${esc(s.name)} <b>${s.values.findLast(v => v != null).toFixed(digits)}${unit}</b></span>`).join('')}</div>` : '';
+  const legend = series.length > 1 ? `<div class="legend">${series.map(s => `<span><i style="background:var(${s.color})"></i>${esc(s.name)} <b>${s.latest ?? s.values.findLast(v => v != null).toFixed(digits) + unit}</b></span>`).join('')}</div>` : '';
   return `${legend}<figure class="plot" data-line="${data}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid.join('')}${ticks.join('')}
     ${base != null ? `<line class="base" x1="${L}" x2="${W - R}" y1="${y(base)}" y2="${y(base)}"/>` : ''}${paths.join('')}<line class="cross" y1="${T}" y2="${H - B}" x1="0" x2="0"/></svg><div class="tip" hidden></div></figure>`;
 }
@@ -40,8 +40,8 @@ function line({ dates, series, unit = '', base = null, label, digits = 0 }) {
 /* hover or touch: a rule at the nearest date and every series' value there */
 function listen(root) {
   const at = event => {
-    const figure = event.target.closest && event.target.closest('figure.plot');
-    root.querySelectorAll('figure.plot').forEach(f => { if (f !== figure) { f.querySelector('.tip').hidden = true; f.classList.remove('on'); } });
+    const figure = event.target.closest && event.target.closest('figure.plot[data-line]');     // the month bars have nothing to show on hover
+    root.querySelectorAll('figure.plot[data-line]').forEach(f => { if (f !== figure) { f.querySelector('.tip').hidden = true; f.classList.remove('on'); } });
     if (!figure) return;
     const data = figure.data || (figure.data = JSON.parse(figure.dataset.line));
     const box = figure.querySelector('svg').getBoundingClientRect(), px = ((event.clientX - box.left) / box.width) * data.W;

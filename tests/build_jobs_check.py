@@ -39,6 +39,35 @@ same = collect(record(posted="2026-12-20", url="https://example.com/old"), recor
 assert [a.url for a in same] == ["https://example.com/paid"], same
 
 # Pay comes from the system's field, else from a range the ad states; never a guess.
+(wrong,) = collect(record("Product Manager - AZ/N. CA", location="Dallas, TX"))
+assert wrong.states == () or wrong.states == [], wrong          # titled for other states: under none
+(right,) = collect(record("Product Manager - AZ/N. CA", location="Phoenix, AZ"))
+assert list(right.states) == ["az"], right
+(far,) = collect(record("Data Engineer (Remote MD, VA, NC, TX)", location="Remote - US"))
+assert far.remote and list(far.states) == ["md", "nc", "tx", "va"], far      # remote, but not from anywhere
+(either,) = collect(record("Senior Program Manager - NV or CA", location="Remote - US"))
+assert list(either.states) == ["ca", "nv"], either
+for said, want in (("Senior Solutions Engineer (remote New York)", ["ny"]), ("People Operations Partner- Remote NW Ohio", ["oh"]),
+                   ("Account Executive, Remote - Washington, DC", ["dc"])):
+    (one,) = collect(record(said, location="Remote - US"))
+    assert list(one.states) == want, one
+# the builder learns town names from the ads' own place fields, so a vague pair of letters needs the town to be known
+known = [record("Payroll Analyst", company=f"Town{i}", structured='[{"city": "Capitol Heights", "region": "MD", "country": "US"}]') for i in range(3)]
+town = [a for a in collect(*known, record("Customer Service Specialist - Capitol Heights, MD", location="Remote - US")) if a.remote]
+assert [list(a.states) for a in town] == [["md"]], town
+(doctor,) = collect(record("Medical Affairs Manager, MD", location="Remote - US"))
+assert not doctor.states, doctor                                # "Manager" is no town in Maryland
+(there,) = collect(record("Network Engineer, On-site: Schriever Space Force Base, CO", location="Remote - US"))
+assert not there.remote, there
+(field_job,) = collect(record("Onsite Service Engineer", location="Remote - US"))
+assert field_job.remote, field_job                             # there "onsite" is the job, not the place
+(part,) = collect(record("Sales Manager (Remote - TX)", location="Remote - Texas | Remote - Oklahoma"))
+assert part.remote and list(part.states) == ["tx"], part   # listed wider than its title: narrowed
+for open_title in ("Project Manager, Kansas City Region", "Account Manager - Remote OK", "Remote MA Sales Manager", "Manager, IT/OR Systems", "Product Manager, Remote"):
+    (anywhere,) = collect(record(open_title, location="Remote - US"))
+    assert anywhere.remote and not anywhere.states, anywhere
+(owed,) = collect(record("Accounting Manager (AR)", location="Liberal, KS"))
+assert list(owed.states) == ["ks"], owed                       # receivables, not Arkansas
 (field,) = collect(record(low=100000, high=140000))
 assert (field.low, field.high, field.source) == (100000, 140000, 1), field
 (worded,) = collect(record(text="The annual base salary range for this role is $150,000 - $180,000."))

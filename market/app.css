@@ -74,6 +74,8 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .hero .fine{margin-top:14px;font-size:13px}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 16px;margin-top:14px;box-shadow:var(--shadow);min-width:0}
 .panel>p:last-child{margin-bottom:0}
+.fold summary{cursor:pointer;display:list-item;min-height:32px}
+.fold summary h2{display:inline}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
 .stat{border:1px solid var(--line);border-radius:12px;padding:12px}
 .stat b{display:block;font:800 28px/1.1 Archivo,system-ui,sans-serif}
@@ -144,6 +146,12 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .filters .chips{margin:0;align-items:center}
 
 .jobs{display:grid;gap:10px;margin-top:10px}
+.group h2{font-size:14px;margin-top:6px;color:var(--ink2)}
+.group h2 span{color:var(--muted);font-weight:500}
+.also{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.also[hidden]{display:none}
+.also>span{font-size:13px;font-weight:600;color:var(--muted)}
+.also small{color:var(--muted)}
 .job{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0}
 .job .open{display:grid;gap:2px;padding:12px 14px 12px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
 .job .open:hover .title,.job .open:focus-visible .title{color:var(--accent);text-decoration:underline}
@@ -225,7 +233,8 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .key i{width:12px;height:12px;border-radius:3px}
 .key b{margin-left:auto}
 .money-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:10px}
-.money-form label>span:first-child{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:3px}
+.money-form .check{grid-column:1/-1}
+.money-form label:not(.check)>span:first-child{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:3px}
 .input{display:flex;align-items:center;gap:4px;border:1px solid var(--line2);border-radius:10px;padding:0 10px;background:var(--card);color:var(--muted)}
 .input input{border:0;background:none;width:100%;height:44px;font-size:16px;color:var(--ink);min-width:0}
 .input:focus-within{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:0}

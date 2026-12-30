@@ -1,7 +1,7 @@
 /* What a search means (market/search.js), and the built job files where there are any. */
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { MARKET, read, createSearch, math, PYTHON } = require('./load');
+const { MARKET, read, createSearch, math, PYTHON, ROLES } = require('./load');
 const cases = require('./search.cases.json');
 
 const META = { built: '2026-12-28', words: { manager: 80000, sales: 31000, engineer: 46000, architect: 3000, planner: 900 },
@@ -139,6 +139,35 @@ test('changes since earlier dates', () => {
   assert.strictEqual(math.phrase(-12.4), 'down 12% from');
 });
 
+test('no wrapper carries an attribute the page treats as a button', () => {
+  /* one click listener takes the nearest of these; on a wrapper it redrew the page on every tap, taking the cursor out of any box */
+  const app = fs.readFileSync(path.join(MARKET, 'app.js'), 'utf8');
+  const acted = [...app.match(/closest\('(\[data-[^']+)'\)/)[1].matchAll(/data-([a-z]+)/g)].map(m => m[1]);
+  assert.ok(acted.includes('tab') && acted.includes('set'));
+  for (const name of acted) assert.doesNotMatch(app, new RegExp(`\\.dataset\\.${name}\\s*=[^=]`), `a script sets data-${name}`);
+});
+
+test('a title close to the typed one ranks above the other titles a role takes in', () => {
+  const rank = (query, title) => S.closeness({ query, extra: [], role: ROLES.clear(query) })(title);
+  assert.strictEqual(rank('Product Analyst', 'Senior Product Analyst'), 0);
+  assert.strictEqual(rank('Product Analyst', 'Data Scientist, Product'), 2);
+  assert.strictEqual(rank('Senior Manager, Business Operations', 'Sr. Manager, Business Operations'), 0);
+  assert.strictEqual(rank('Senior Manager, Business Operations', 'Business Operations Manager'), 1);
+  assert.strictEqual(rank('Product Owner', 'Product Owner'), 0);
+  assert.strictEqual(rank('Product Owner', 'Product Manager'), 2);                     // same role, not what was typed
+  assert.strictEqual(rank('Senior Product Owner', 'Product Owner'), 1);
+  assert.strictEqual(rank('Senior Product Owner', 'Senior Product Manager'), 2);
+  assert.strictEqual(rank('Chief of Staff', 'Chief of Staff, Sales'), 0);
+});
+
+test('a role’s own name asks for the role and no extra words', () => {
+  const all = createSearch({ ...META, roles: Object.fromEntries(ROLES.list.map(r => [r.id, 100])) });
+  for (const r of ROLES.list) {
+    const got = all.parse(r.name);
+    if (got.kind === 'role') assert.deepStrictEqual([got.role.id, got.extra], [r.id, []], r.name);
+  }
+});
+
 test('a typed level narrows only when it leaves at least ten jobs', () => {
   assert.strictEqual(S.levelFor('manager', 10), 'manager');
   assert.strictEqual(S.levelFor('manager', 9), 'any');
@@ -154,6 +183,8 @@ test('the runway spends the benefit while it lasts, then savings alone', () => {
   close(math.runway({ savings: 30000, severance: 12000, spend: 4500, benefit: 450, weeks: 26 }), 11.93);
   close(math.runway({ savings: 3000, spend: 3000 }), 1);
   close(math.runway({ spend: 3000, benefit: 300, weeks: 26 }), 0);                        // the benefit does not cover it
+  close(math.runway({ savings: 30000, severance: 12000, spend: 4500, health: 700, benefit: 450, weeks: 26 }), 10.33);
+  close(math.runway({ savings: 30000, severance: 12000, spend: 4500, benefit: 450, weeks: 26, taxed: true }), 11.62);
   close(math.runway({ savings: 1e9, spend: 1 }), 120);
 });
 

@@ -74,6 +74,69 @@ OFFICE_RX, NOT_OFFICE_RX = re.compile(OFFICE, re.I), re.compile(NOT_OFFICE, re.I
 NUMBERED_STORE = re.compile(r"\bgeneral manager\b.*\d|\bmanager\b.*\b\d{5}\b", re.I)
 
 
+# a territory written at the end of a title: "... - AZ/N. CA", "... (Ohio/Indiana)"
+TAIL = re.compile(r"(?:\s[-\u2013\u2014|]\s*|\s*[(\[]\s*|,\s*)([^-\u2013\u2014|()\[\]]{2,40})[)\]]?\s*$")
+# two letters that often mean something else in a title (AR, MD, CT, NE ...) do not show a territory by themselves
+VAGUE = set("al ar co ct dc de hi id in la ma md me mo ms mt ne ok or pa washington".split())
+
+
+CODE = "|".join(code.upper() for code in listings.STATES)
+# "NV or CA", "(TX / OK)", "Remote MD, VA, NC": state codes written as a list
+CODE_LIST = re.compile(rf"\b(?:{CODE})\b\s*(?:,|/|&|\bor\b|\band\b)\s*(?:(?:or|and)\s+)?(?:{CODE})\b")
+AFTER_REMOTE = re.compile(rf"(?i:\bremote\b)(\s*[\-\u2013:,(]\s*|\s+)(?:(?i:in|within)\s+)?({CODE})\b")
+
+
+def ending(title):
+    """The states a title ends by naming, or none when that is not clear."""
+    tail = TAIL.search(title)
+    if not tail:
+        return set()
+    names = {name.lower(): code for code, name in listings.STATES.items()}
+    named, sure = set(), False
+    for part in re.split(r"\s*(?:/|&|,|\band\b)\s*", tail.group(1).strip()):
+        word = re.sub(r"^(?:N|S|E|W|No|So|North(?:ern)?|South(?:ern)?|East(?:ern)?|West(?:ern)?|Central)\.?\s+", "", part.strip(), flags=re.I)
+        code = word.lower() if len(word) == 2 and word.isupper() and word.lower() in listings.STATES else names.get(part.strip().lower()) or names.get(word.lower())
+        if not code:
+            return set()
+        named.add(code)
+        sure = sure or (word.lower() not in VAGUE and code not in ("dc",))
+    return named if sure else set()
+
+
+def limited(title):
+    """The states a title limits a remote job to. Wider than ending(): after "remote", or in a list, two capital
+    letters are a state. "Remote OK" and "Remote MA plans" are not."""
+    named = set(ending(title))
+    if any(set(re.findall(r"[A-Z]{2}", found)) - {v.upper() for v in VAGUE} for found in CODE_LIST.findall(title)):
+        named |= {code.lower() for code in re.findall(rf"\b(?:{CODE})\b", title)}
+    for gap, code in AFTER_REMOTE.findall(title):
+        if code.lower() not in VAGUE or (gap.strip() and code != "OK"):
+            named.add(code.lower())
+    return named
+
+
+STATE_NAMES = {name.lower(): code for code, name in listings.STATES.items()}
+STATE_NAMED = re.compile(r"\b(" + "|".join(sorted(map(re.escape, STATE_NAMES), key=len, reverse=True)) + r")(?!\w)", re.I)
+NOT_THE_STATE = re.compile(r"\bkansas city\b|\bgeorgia[- ]pacific\b|\bnew york life\b", re.I)
+
+
+def mentioned(title):
+    """Every state written out in a title: "Remote NW Ohio", "(remote New York)"."""
+    text, dc = re.subn(r"\bwashington,? d\.?c\.?(?!\w)", " ", title, flags=re.I)
+    return {STATE_NAMES[name.lower()] for name in STATE_NAMED.findall(NOT_THE_STATE.sub(" ", text))} | ({"dc"} if dc else set())
+
+
+# "Pittsburgh, PA" in a title is a place even when the two letters could mean something else
+CITY_STATE = re.compile(rf"([A-Z][A-Za-z.']+(?:[ \-][A-Z][A-Za-z.']+){{0,3}}),\s*({CODE})\b")
+# "(On-site)", "On-site: ...", "... - Onsite": not remote, whatever the hiring system's flag says. "Onsite Engineer" is a job.
+ON_SITE = re.compile(r"\(\s*on[- ]?site\b|\bon[- ]?site\s*[:)\]]|[\-\u2013\u2014|,]\s*on[- ]?site\s*$", re.I)
+
+
+def towns(title, cities):
+    """The states of "City, ST" in a title. Where the letters are vague, the city has to be one of that state's."""
+    return {code.lower() for city, code in CITY_STATE.findall(title) if code.lower() not in VAGUE or cities.find(city, code.lower())}
+
+
 def office(title):
     return bool(OFFICE_RX.search(title)) and not NOT_OFFICE_RX.search(title) and not NUMBERED_STORE.search(title)
 
@@ -156,7 +219,19 @@ def collect(records, cities, today):
             pay, source = (yearly(got[0], got[1], "USD", got[2]) if got else None), 2
         if not pay:
             pay, source = (0, 0, ""), 0
-        place = places.show(places.marked(location), pairs, states, remote, cities)
+        # a title can say where the job is, against the listing or where the listing says nothing
+        if ON_SITE.search(title):
+            remote = False
+        named = limited(title) if remote else ending(title)
+        if remote and not states:
+            named |= mentioned(title) | towns(title, cities)     # nothing else says where, so any place in the title does
+        other = bool(states) and bool(named) and not named & set(states)
+        narrowed = remote and bool(named)        # remote, for people in these states only
+        if narrowed:
+            states = tuple(sorted(named & set(states) or named))
+        place = places.show(places.marked(location), () if narrowed and other else pairs, states, remote, cities)
+        if other and not remote:
+            states = ()          # listed in one state and titled for another: shown nationwide only, under neither
         key = (plain(company), roles.norm(title), tuple(states), remote, place)
         was = found.get(key)
         ad = Ad(company, title, place, tuple(states), remote, max(age, 0), url, listings.level(title), pay[0], pay[1], source, pay[2])
