@@ -351,7 +351,7 @@ for (const old of kept.searches) if (old.x === undefined) {
 }
 const complete = s => ({ ...DEFAULTS, ...Object.fromEntries(WATCHED.filter(key => s[key] !== undefined).map(key => [key, s[key]])) });
 const savedKey = s => WATCHED.map(key => complete(s)[key]).join('|').toLowerCase();
-const watching = saved => { const s = complete(saved); return { where: s.w, days: s.d, pay: s.p, floor: !s.x, unlisted: !!s.u, level: S.levelOf(s.l, s.k ? null : S.parse(s.q)), company: s.c, withRemote: !!s.r, noAgencies: kept.noAgencies }; };
+const watching = saved => { const s = complete(saved); return { where: s.w, days: s.d, pay: s.p, floor: !s.x, unlisted: !!s.u, level: S.levelOf(s.l, s.k ? null : S.parse(s.q)), vp: !s.l && !s.k && S.saysVP(s.q), company: s.c, withRemote: !!s.r, noAgencies: kept.noAgencies }; };
 const inRole = role => a => !role || (role === 'other' ? !a.role : a.role === role);
 /* the ads a watched search counts: for skills, those of the role picked; for a title, the titles it asks for, or
    every title found when broader ones were asked for */
@@ -488,7 +488,7 @@ async function addLinks(rare, cards) {
   if (files.some(([, file]) => file.b !== meta.built)) throw Object.assign(new Error('the jobs were just rebuilt'), { stale: true });
   S.addLinks(ads, files);
 }
-const filters = (over = {}) => ({ where: state.w, days: state.d, pay: state.p, floor: !state.x, unlisted: !!state.u, level, company: state.c, withRemote: !!state.r, noAgencies: kept.noAgencies, ...over });
+const filters = (over = {}) => ({ where: state.w, days: state.d, pay: state.p, floor: !state.x, unlisted: !!state.u, level, vp: !state.l && !state.k && S.saysVP(state.q), company: state.c, withRemote: !!state.r, noAgencies: kept.noAgencies, ...over });
 
 /* how the field's open ads moved in a year, with what that figure is and is not, beside it */
 function proxyLine(s) {
@@ -567,7 +567,7 @@ async function alsoSearch(parsed, mine) {
   const counted = await Promise.all((related.length ? related : shorter).slice(0, 5).map(async name => {
     const asked = S.parse(name), takes = S.counts(asked, false);
     const { plan, list } = await load(asked, state.w).catch(() => ({ plan: {}, list: [] }));
-    return [name, plan.partial ? 0 : S.group(S.filter(list, { where: state.w, days: 30, level: S.levelOf('', asked), noAgencies: kept.noAgencies })).filter(c => takes(c.title)).length];
+    return [name, plan.partial ? 0 : S.group(S.filter(list, { where: state.w, days: 30, level: S.levelOf('', asked), vp: S.saysVP(name), noAgencies: kept.noAgencies })).filter(c => takes(c.title)).length];
   }));
   const at = document.getElementById('also'), some = counted.filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   if (!at || mine !== token || !some.length) return;
@@ -578,7 +578,7 @@ async function alsoSearch(parsed, mine) {
 /* what is narrowing the list besides the search itself, so a filter left on is never a surprise */
 function narrowing(parsed) {
   const typed = parsed && parsed.level && !state.l;
-  return [state.d < 30 && postedIn(state.d), state.p && `${state.x ? 'pay reaching' : 'pay from'} ${k(state.p)}${state.u ? ', or not listed' : ''}`, level !== 'any' && `${levelName(level)}${typed ? ', from your title' : ''}`,
+  return [state.d < 30 && postedIn(state.d), state.p && `${state.x ? 'pay reaching' : 'pay from'} ${k(state.p)}${state.u ? ', or not listed' : ''}`, level !== 'any' && `${levelName(level)}${typed && level === 'director' && S.saysVP(state.q) ? ', and vice presidents at banks' : ''}${typed ? ', from your title' : ''}`,
     state.c && `only ${state.c}`, kept.noAgencies && 'no staffing agencies', kept.noApplied && 'applied jobs hidden'].filter(Boolean);
 }
 /* The date, pay, level, order and on/off filters, for a title or a set of skills, in three short rows.

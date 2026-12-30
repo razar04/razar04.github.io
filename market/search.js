@@ -84,6 +84,10 @@ function parse(query) {
 }
 /* the level the list is filtered to: one picked from the list, else the one typed, else all */
 const levelOf = (picked, parsed) => picked || (parsed && parsed.level) || 'any';
+/* a vice president by title. At big banks that is a middle rank (scripts/listings.py), so those ads sit under "Senior and
+   lead"; someone who types "Vice President" still wants them. */
+const VP = / (vp|avp|vice president) /;
+const saysVP = typed => VP.test(roles.norm(typed || ''));
 /* the level filter that fits what was typed, or null. "Manager" alone is usually the job itself, not a level. */
 function levelTyped(typed) {
   const t = roles.norm(typed).replace(JOB_WORDS, ' ');
@@ -263,7 +267,7 @@ function isAgency(company) {
   return out;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, company, withRemote, noAgencies}. pay: an ad passes when its range
+/* filters: {where, days, pay, floor, unlisted, level, vp, company, withRemote, noAgencies}. vp: "vice president" was typed. pay: an ad passes when its range
    reaches that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
   const group = LEVEL_GROUPS.find(g => g.id === f.level) || LEVEL_GROUPS[0];
@@ -271,7 +275,7 @@ function filter(list, f) {
     if (f.where === 'remote') { if (!a.remote) return false; }
     else if (f.where !== 'all' && !(a.states.includes(f.where) || (f.withRemote && a.remote && !a.states.length && (!a.only || a.only.includes(f.where))))) return false;
     if (a.age > f.days) return false;
-    if (group.levels ? !group.levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
+    if (group.levels ? !group.levels.includes(a.level) && !(f.vp && a.level && saysVP(a.title)) : a.level === 0) return false;    // internships only when asked for
     if (f.company && a.company !== f.company) return false;
     if (f.noAgencies && isAgency(a.company)) return false;
     if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !top(a)))) return false;
@@ -580,7 +584,7 @@ function paired(cards, ids, limit = 5) {
 
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+return { saysVP, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
   isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 

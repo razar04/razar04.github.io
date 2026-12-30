@@ -42,9 +42,24 @@ JOB_WORDS = re.compile(r"\b(staff (accountant|attorney|auditor|assistant|counsel
                        r"senior (living|care|center|services|housing)|head teller)\b")
 
 
-def level(title):
-    """A rough seniority, as a position in LEVELS."""
+# at investment, global and custody banks and large asset managers, "Vice President" is a middle rank that most staff
+# reach within ten years or so. Regional banks, credit unions and insurers use it both ways, so they are not listed.
+BANKS = re.compile(r"\b(jp ?morgan|j p morgan|citi|citigroup|state street|bny|goldman sachs|morgan stanley|mufg|blackrock|barclays|bmo|"
+                   r"deutsche bank|rbc|royal bank of canada|mizuho|houlihan lokey|jefferies|cantor fitzgerald|wells fargo|bank of america|"
+                   r"guggenheim securities|moelis|william blair|pimco|alliancebernstein|icapital|blackstone|kkr|apollo global|ares management|"
+                   r"natixis|cibc|rabobank|santander|sumitomo mitsui|smbc|ubs|hsbc|nomura|bnp paribas|societe generale|lazard|evercore|"
+                   r"neuberger berman|northern trust)\b")
+BANK_VP = re.compile(r"\b(?:(?:assistant|associate) )?vice president\b|\ba?vp\b")
+# ranks above it, which stay "Director+"
+ABOVE_VP = re.compile(r"\b(director|head|chief(?! investment office)|svp|evp|(senior|sr\.?|executive|group|managing|regional|area|division|divisional) (vice president|vp))\b")
+
+
+def level(title, company=""):
+    """A rough seniority, as a position in LEVELS. The company matters only for a bank's vice presidents."""
     t = JOB_WORDS.sub(" ", title.lower())
+    if BANK_VP.search(t) and not ABOVE_VP.search(t) and BANKS.search(re.sub(r"[^a-z0-9]+", " ", company.lower())):
+        rest = level(BANK_VP.sub(" ", t))        # the job itself may say manager or lead
+        return rest if rest in (0, 4, 5) else 3
     if re.search(r"\b(intern|internship|co-?op)\b", t):
         return 0
     if re.search(r"\b(director|head of|vp|vice president|chief)\b", t):

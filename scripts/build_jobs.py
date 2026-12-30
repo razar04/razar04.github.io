@@ -290,7 +290,7 @@ def collect(records, cities, today):
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
         shows = tuple(skills.read(title, pay_text.plain(text) if text else "", company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title), pay[0], pay[1], source, pay[2], shows, only)
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))

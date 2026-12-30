@@ -244,3 +244,20 @@ test('the built role files hold no title that the role now keeps out', { skip: !
     assert.deepStrictEqual(held.slice(0, 5), [], `${held.length} in ${role.id}`);
   }
 });
+
+test('a vice president at a big bank is a middle rank, and everywhere else is still a director or above', () => {
+  const cases = [['Java Engineer, Vice President', 'JPMorgan Chase', 3], ['Data Lead, Vice President', 'MUFG', 5], ['Group Manager - Vice President', 'Citi', 4],
+    ['Assistant Vice President, Credit Risk', 'State Street', 3], ['Product Manager, VP', 'Barclays', 3], ['Vice President, Audit', 'Morgan Stanley (Private)', 3],
+    ['Senior Vice President, Risk', 'Citi', 6], ['Vice President, Head of Sales', 'BlackRock', 6], ['Executive Director', 'JPMorgan Chase', 6], ['Chief Investment Office Controller, Vice President', 'JPMorgan Chase', 3],
+    ['Vice President, Marketing', 'Humana', 6], ['Vice President, Lending', 'Citizens Bank', 6], ['Data Analyst', 'Citi', 2]];
+  const got = python('import listings; print(json.dumps([listings.level(t, c) for t, c, _ in json.load(sys.stdin)]))', cases);
+  assert.deepStrictEqual(got, cases.map(c => c[2]));
+});
+
+test('typing "Vice President" still finds the bank ones, and picking "Director and up" leaves them out', () => {
+  const list = ads(row('Vice President, Marketing', 'Citi', 3), row('VP Marketing', 'Humana', 6), row('Senior Marketing Analyst', 'Citi', 3));
+  const titles = f => S.filter(list, { where: 'all', days: 30, pay: 0, ...f }).map(a => a.title);
+  assert.deepStrictEqual(titles({ level: 'director', vp: S.saysVP('VP Marketing') }), ['Vice President, Marketing', 'VP Marketing']);
+  assert.deepStrictEqual(titles({ level: 'director' }), ['VP Marketing']);
+  assert.deepStrictEqual(titles({ level: 'senior' }), ['Vice President, Marketing', 'Senior Marketing Analyst']);
+});
