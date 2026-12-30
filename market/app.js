@@ -626,7 +626,7 @@ function whoTab(parsed, f) {
       ${summary && !unfiltered ? `<p class="fine">The map counts all ads from the past 30 days, before your filters${countedOn() ? `, ${countedOn()}` : ''}.</p>` : summary && countedOn() ? `<p class="fine">Totals ${countedOn()}.</p>` : ''}
       ${place > 0 ? `<p>${esc(STATES[state.w])} has <b>${num(counts[state.w])}</b>${ranked[0][0] === state.w ? ', the most of any state.' : `, ranking number ${place}. ${esc(STATES[ranked[0][0]])} leads with ${num(ranked[0][1])}.`}${spanning ? ` Of ${esc(STATES[state.w])}’s ${num(inState.length)}, ${num(inState.length - spanning)} are only there and ${num(spanning)} are also open elsewhere.` : ''}</p>`
         : ranked.length ? `<p>Most are in ${ranked.slice(0, 3).map(([code, n]) => `<b>${esc(STATES[code])}</b> (${num(n)})`).join(', ')}.</p>` : ''}
-      ${remoteCount != null ? `<p><button type="button" class="chip" data-set='{"w":"remote","t":"jobs"}'>${num(remoteCount)} are open to remote work</button></p>` : ''}
+      ${remoteCount != null ? `<p><button type="button" class="chip" data-set='{"w":"remote","t":"jobs"}'>${num(remoteCount)} ${place === null ? '' : 'across the US '}are open to remote work</button></p>` : ''}
       ${C.map({ counts, names: STATES, chosen: state.w })}
       <p class="fine">Tap a state to see its jobs. An ad open in several states counts in each.</p>
     </section>`;

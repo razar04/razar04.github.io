@@ -129,6 +129,19 @@ assert all(len(row) == 12 for name, data in files.items() if name.startswith(("w
 json.dumps(files)
 
 # Skills: one lean file per skill, newest first, with links and places kept apart in thousands.
+# A web page's own words are not part of an employer's name; a real name that resembles them is left alone.
+for given, shown in (("Careers at Acme", "Acme"), ("Acme Global Job Board", "Acme Global"), ("A&B Global Careers Page", "A&B Global"), ("Acme global recruitment page. This", "Acme"),
+                     ("Acme (www.acme.example)", "Acme"), ("Acme https://boards.example.com/acme/settings", "Acme"), ("www.acme.example", "acme.example"),
+                     ("Acme Health (AH External Career Site)", "Acme Health"), ("Acme Candidate Portal (External Career Site Professional)", "Acme"),
+                     ("Welcome to the Acme Internal Career Center!", "Acme"), ("Acme - Corporate Careers", "Acme"), ("Join the Team at Acme", "Acme"), ("Welcome to Acme Career Center", "Acme Career Center"), ("Acme - All Jobs", "Acme"),
+                     ("Acme Careers Page", "Acme"), ("Acme  Job   Openings", "Acme"), ("Acme Internal Job Board", "Acme")):
+    assert build_jobs.employer(given) == shown, (given, build_jobs.employer(given))
+for kept in ("Acme", "We Are Acme", "Join Acme", "Acme Bank, N.A", "Acme St. Louis", "Job Board", "Careers", "AC.Careers",
+             "Acme Hiring", "Acme Recruitment", "Great Lakes Career Center", "Acme Jobs", "The Acme Company.",
+             "A&B Global Careers", "Acme Careers", "Internal Job Board", "Corporate Careers Page", "Welcome to the Thicket", "Working at Heights Training"):
+    assert build_jobs.employer(kept) == kept, (kept, build_jobs.employer(kept))
+assert collect(record(company="Careers at Acme"))[0].company == "Acme"
+
 import roles  # noqa: E402
 import skills  # noqa: E402
 

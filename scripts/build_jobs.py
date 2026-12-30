@@ -172,6 +172,34 @@ def yearly(low, high, currency, period):
     return round(low), round(high), "h" if period == "HOUR" else ""
 
 
+# Some hiring systems give a web page's own words as the employer's name: "Careers at X", "X Job Board", an address.
+ADDRESS = re.compile(r"\s*\((?:https?://|www\.)[^)]*\)|\s+https?://\S+|^www\.")
+RAN_ON = re.compile(r"(?<=[a-z'\u2019]{3})\. +(?:This|We|Our|Please|Apply)\b.*$")        # a sentence after the name
+# Narrow on purpose: words that can belong to a real name stay. "Welcome to" goes only from a career page's own title.
+BEFORE_NAME = re.compile(r"(?i)^(?:welcome to (?:the )?(?=.*\bcareer (?:center|site|page)\b)|careers at |jobs at |working at (?!heights?\b)|join the team at )")
+SITE_NOTE = re.compile(r"(?i)\s*\([^)]*\bcareer site\b[^)]*\)")            # "Career Center" alone can be a school's name
+AFTER_NAME = re.compile(r"(?i)(?:\s+[-\u2013|]\s+(?:(?:global|internal|corporate) )?(?:careers|all jobs)"       # set off by a dash
+                        r"|(?:\s+[-\u2013|])?\s+(?:(?-i:global )|internal )?"                 # "Global" with a capital stays
+                        r"(?:(?:recruitment|recruiting|careers?) (?:page|portal|site)|internal career center|job (?:board|portal)"
+                        r"|candidate portal|job openings))!?$")
+
+
+LEFTOVERS = {"internal", "external", "corporate", "global", "the", "our"}       # not an employer on its own
+
+
+def employer(name):
+    """The employer's name without a web page's own words. A name left empty, or as one filler word, is kept as given."""
+    name = " ".join((name or "").split())
+    short = ADDRESS.sub("", name)
+    if RAN_ON.search(short):
+        short = re.sub(r" offers? .*$", "", RAN_ON.sub("", short))
+    short = AFTER_NAME.sub("", SITE_NOTE.sub("", BEFORE_NAME.sub("", short)))
+    if short == name:
+        return name
+    short = short.strip(" -\u2013|,:")
+    return name if not short or short.lower() in LEFTOVERS else short
+
+
 def plain(company):
     """An employer's name without punctuation, "Inc." or a country tag, so two spellings are seen as one."""
     return re.sub(r"(?: (?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|us|usa))+$", "", " ".join(re.sub(r"[^a-z0-9&]+", " ", company.lower()).split()))
@@ -193,7 +221,7 @@ def collect(records, cities, today):
     currency, period, text or None). Returns the ads, newest first, one per employer, title and place."""
     found, where_of = {}, {}
     for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text in records:
-        company, title = " ".join((company or "").split()), tidy(title or "")
+        company, title = employer(company), tidy(title or "")
         if system in SKIP_SOURCES or not company or not title or not office(title) or not (url or "").startswith(("https://", "http://")):
             continue
         try:
