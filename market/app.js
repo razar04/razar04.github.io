@@ -1,7 +1,7 @@
 /* The page. What a search means is in search.js; charts are in charts.js. */
 (async () => {
 'use strict';
-const C = window.charts, esc = C.esc, MM = window.marketMath;
+const C = window.charts, esc = C.esc, MM = window.marketMath, T = window.pageTools;
 const NAME = 'Bearings';
 const app = document.getElementById('app');
 const num = n => Math.round(n).toLocaleString('en-US');
@@ -49,7 +49,7 @@ const KEY = 'bearings';
 const kept = (() => {
   let data = {};
   try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-  return { where: 'all', searches: [], jobs: [], money: {}, ...data };
+  return { where: 'all', searches: [], jobs: [], money: {}, hidden: [], noAgencies: false, noApplied: false, ...data };
 })();
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch {} };
 const hash = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
@@ -257,26 +257,60 @@ function payText(a) {
   if (a.low && a.high) return (a.low === a.high ? fmt(a.low) : `${fmt(a.low)} – ${fmt(a.high)}`) + unit;
   return (a.low ? `From ${fmt(a.low)}` : `Up to ${fmt(a.high)}`) + unit;
 }
-const jobKept = url => kept.jobs.some(j => j.url === url);
 const LISTED = 20;                       // how many more ads of one title a card opens to show
 function placeText(card) {
   const code = state.w.length === 2 ? state.w : '';
   if (!code || !card.states.includes(code) || card.place.includes(`, ${code.toUpperCase()}`) || card.place.includes(STATES[code])) return card.place;
   return `${STATES[code]} · also ${card.place}`;
 }
-function jobCard(card, fresh) {
-  const money = payText(card);
+/* Saved, applied and hidden belong to one posting; search.js says which is which. */
+const postings = card => [card.first || card, ...card.others];
+const recordOf = a => kept.jobs.findIndex(j => S.sameAd(j, a));
+const appliedAd = a => { const at = recordOf(a); return at >= 0 && kept.jobs[at].stage !== 'Saved'; };
+let hiddenSet = null;
+const hiddenAd = a => (hiddenSet ||= new Set(kept.hidden)).size > 0 && S.isHiddenAd(hiddenSet, a);
+/* a card is hidden when every posting on it is */
+const isHidden = card => postings(card).every(hiddenAd);
+let showHidden = false;
+const onScreen = new Map();   // the cards last drawn, for their buttons
+/* A card as this browser shows it: hidden postings (and applied ones, when asked) taken out, one with a record in front,
+   so a record never spreads to another posting of the same title. null when nothing of it is left. */
+function view(card) {
+  const all = postings(card), open = all.filter(a => !hiddenAd(a) && !(kept.noApplied && appliedAd(a)));
+  if (!open.length) return null;
+  const head = open.find(appliedAd) || open.find(a => recordOf(a) >= 0) || open[0];
+  if (head === all[0] && open.length === all.length) return card;
+  return { ...card, ...head, key: card.key, first: head, others: open.filter(a => a !== head), states: [...new Set(open.flatMap(a => a.states))], remote: open.some(a => a.remote) };
+}
+const offered = card => !!view(card);
+const shownCards = cards => cards.map(view).filter(Boolean);
+function jobCard(card, fresh, why = '') {
+  const money = payText(card), title = `${card.title} at ${card.company}`;
+  const at = recordOf(card), stage = at >= 0 ? kept.jobs[at].stage : '', sent = stage && stage !== 'Saved', gone = isHidden(card);
+  const total = postings(card).length, sentCount = sent ? postings(card).filter(appliedAd).length : 0;
+  onScreen.set(card.key, card);
+  /* an application on record is changed in the saved list, so a tap here can never lose it */
+  const later = sent && stage !== 'Applied';
+  const flag = later ? `<button type="button" class="tool" data-saved aria-pressed="true" aria-label="${esc(stage)}, open your saved jobs: ${esc(title)}">✓ ${esc(stage)}</button>`
+    : `<button type="button" class="tool" data-applied aria-pressed="${!!sent}" aria-label="${sent ? 'Undo applied' : 'Mark as applied'}: ${esc(title)}">${sent ? (sentCount < total ? `✓ Applied to ${sentCount} of ${total}` : '✓ Applied') : 'Applied?'}</button>`;
+  const mark = sent ? `data-saved aria-pressed="true" aria-label="In your saved jobs as ${esc(stage)}, open the list: ${esc(title)}"`
+    : `data-job="${esc(card.url)}" aria-pressed="${!!stage}" aria-label="${stage ? 'Remove from' : 'Add to'} your saved jobs: ${esc(title)}"`;
   const more = card.others.length - LISTED;
   const others = card.others.slice(0, LISTED).map(o => `<li><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.place)} <span>${ago(o.age)}${payText(o) ? ` · ${esc(payText(o))}` : ''}</span></a></li>`).join('')
     + (more > 0 ? `<li class="fine">and ${plural(more, 'more ad')}</li>` : '');
-  return `<li class="job">
+  return `<li class="job${gone ? ' gone' : ''}" data-key="${esc(card.key)}">
     <a class="open" href="${esc(card.url)}" target="_blank" rel="noopener">
       <span class="who"><b>${esc(card.company)}</b><span>${fresh ? '<em class="new">New</em> ' : ''}${ago(card.age)}</span></span>
+      ${why || S.isAgency(card.company) ? `<span class="tags">${why ? `<em class="why">${esc(why)}</em>` : ''}${S.isAgency(card.company) ? '<em class="agency">Staffing agency</em>' : ''}</span>` : ''}
       <span class="title">${esc(card.title)}</span>
       <span class="place">${esc(placeText(card))}</span>
-      <span class="money${money ? '' : ' none'}">${money ? esc(money) : card.source === 3 ? 'Visa filing notice: see the ad for pay' : 'Pay not listed'}${card.source === 2 ? ' <small>stated in the ad</small>' : ''}</span>
+      <span class="money${money ? '' : ' none'}">${money ? `${esc(money)} <small>stated in the ad</small>` : card.source === 3 ? 'Visa filing notice: see the ad for pay' : 'Pay not listed'}</span>
     </a>
-    <button type="button" class="star" data-job="${esc(card.url)}" aria-pressed="${jobKept(card.url)}" aria-label="${jobKept(card.url) ? 'Remove from' : 'Add to'} your saved jobs: ${esc(card.title)} at ${esc(card.company)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button>
+    <div class="tools">
+      <button type="button" class="tool" data-hide aria-label="${gone ? 'Show again' : 'Hide'}: ${esc(title)}">${gone ? 'Unhide' : 'Hide'}</button>
+      ${flag}
+      <button type="button" class="star" ${mark}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button>
+    </div>
     ${others ? `<details><summary>${plural(card.others.length, 'more ad')} with this title at ${esc(card.company)}</summary><ul>${others}</ul></details>` : ''}
   </li>`;
 }
@@ -298,8 +332,7 @@ for (const old of kept.searches) if (old.x === undefined) {
 }
 const complete = s => ({ ...DEFAULTS, ...Object.fromEntries(WATCHED.filter(key => s[key] !== undefined).map(key => [key, s[key]])) });
 const savedKey = s => WATCHED.map(key => complete(s)[key]).join('|').toLowerCase();
-const levelFor = (l, parsed) => l || (parsed && parsed.level === 'intern' ? 'intern' : 'any');
-const watching = saved => { const s = complete(saved); return { where: s.w, days: s.d, pay: s.p, floor: !s.x, unlisted: !!s.u, level: levelFor(s.l, s.k ? null : S.parse(s.q)), company: s.c, withRemote: !!s.r }; };
+const watching = saved => { const s = complete(saved); return { where: s.w, days: s.d, pay: s.p, floor: !s.x, unlisted: !!s.u, level: S.levelOf(s.l, s.k ? null : S.parse(s.q)), company: s.c, withRemote: !!s.r, noAgencies: kept.noAgencies }; };
 const inRole = role => a => !role || (role === 'other' ? !a.role : a.role === role);
 /* the ads a watched search counts: for skills, those of the role picked; for a title, the titles it asks for, or
    every title found when broader ones were asked for */
@@ -307,7 +340,7 @@ function watchedAds(saved, list) {
   const s = complete(saved), all = S.filter(list, watching(saved));
   if (s.k) return all.filter(inRole(s.j));
   if (s.b) return all;
-  const counts = S.counts(S.parse(s.q), !!s.l);
+  const parsed = S.parse(s.q), counts = S.counts(parsed, !!(s.l || parsed.level));
   return all.filter(a => counts(a.title));
 }
 /* an ad from a skill file has no link until it is on screen, so it carries its own mark */
@@ -339,11 +372,13 @@ const levelName = id => S.LEVEL_GROUPS.find(g => g.id === id).label.toLowerCase(
 const levelAs = id => (id === 'intern' ? 'internship' : levelName(id));     // as in "internship ads"
 const postedIn = d => (d === 1 ? 'posted today or yesterday' : `past ${d} days`);
 const roleName = id => (id === 'other' ? 'other titles' : roles.by[id].name);
-const label = s => { const v = complete(s); return `${v.k ? `${skillsText(S.chosenSkills(v.k))}${v.j ? `, ${roleName(v.j)}` : ''}` : titled(v.q)} ${where(v.w)}${v.c ? `, at ${v.c}` : ''}${v.d < 30 ? `, ${postedIn(v.d)}` : ''}${v.p ? `, ${k(v.p)}+` : ''}${v.l && v.l !== 'any' ? `, ${levelName(v.l)}` : v.l && !v.k && S.parse(v.q).level ? ', all levels' : ''}${v.r ? ', with remote' : ''}${v.b ? ', with broader titles' : ''}`; };
+const shortPlace = w => (w === 'all' ? 'All US' : w === 'remote' ? 'Remote' : w.toUpperCase());
+const label = s => { const v = complete(s); return `${v.k ? `${skillsText(S.chosenSkills(v.k))}${v.j ? `, ${roleName(v.j)}` : ''}` : titled(v.q)} · ${shortPlace(v.w)}${v.c ? `, at ${v.c}` : ''}${v.d < 30 ? `, ${postedIn(v.d)}` : ''}${v.p ? `, ${k(v.p)}+` : ''}${v.l && v.l !== 'any' ? `, ${levelName(v.l)}` : v.l && !v.k && S.parse(v.q).level ? ', all levels' : ''}${v.r ? ', with remote' : ''}${v.b ? ', with broader titles' : ''}`; };
 function savedSearches() {
   if (!kept.searches.length) return '';
-  return `<section class="panel"><h2>Your watched searches</h2><ul class="watch">${kept.searches.map((s, i) => `<li>
+  return `<section class="panel digest"><h2>Your watched searches</h2><ul class="watch">${kept.searches.map((s, i) => `<li>
     <a href="${esc(address(complete(s)))}" data-go="${i}"><b>${esc(label(s))}</b><span data-new="${i}">Checking…</span></a>
+    <button type="button" class="tool" data-remind="${i}" aria-label="Remind me weekly about ${esc(label(s))}">Remind me weekly</button>
     <button type="button" class="drop" data-drop="${i}" aria-label="Stop watching ${esc(label(s))}">×</button></li>`).join('')}</ul></section>`;
 }
 const STAGES = ['Saved', 'Applied', 'Interviewing', 'Offer', 'Closed'];
@@ -376,7 +411,7 @@ function home() {
     ${savedSearches()}
     <section class="hero">
       ${back ? '<h1 tabindex="-1">Search another title</h1>' : `<h1 tabindex="-1">Who’s hiring for your job, and how tough is it really?</h1>
-      <p>Any office job title, any state. Every result links to the employer’s own posting.</p>`}
+      <p>Any office job title, any state. Every result links to the original posting, and staffing agencies are labelled.</p>`}
       ${searchForm(true)}
       <div class="chips examples" aria-label="Examples">${examples()}</div>
       <p class="fine">${num(meta.jobs)} office job ads from ${num(meta.employers)} employers, posted in the ${meta.days} days to ${day(meta.built)}. Free, no sign-up.</p>
@@ -421,28 +456,28 @@ async function loadSkills(ids) {
 }
 /* links and places for the cards about to be drawn */
 async function addLinks(rare, cards) {
-  const ads = cards.flatMap(c => [c, ...c.others.slice(0, LISTED)]).filter(a => !a.url);
+  const marked = c => postings(c).some(a => hiddenAd(a) || recordOf(a) >= 0);
+  const ads = cards.flatMap(c => [c, c.first || c, ...(marked(c) ? c.others : c.others.slice(0, LISTED))]).filter(a => !a.url);
   if (!ads.length) return;
   const files = await Promise.all(S.linkFiles(rare, ads).map(async path => [path, await jobFile(path)]));
   if (files.some(([, file]) => file.b !== meta.built)) throw Object.assign(new Error('the jobs were just rebuilt'), { stale: true });
   S.addLinks(ads, files);
 }
-const filters = (over = {}) => ({ where: state.w, days: state.d, pay: state.p, floor: !state.x, unlisted: !!state.u, level, company: state.c, withRemote: !!state.r, ...over });
+const filters = (over = {}) => ({ where: state.w, days: state.d, pay: state.p, floor: !state.x, unlisted: !!state.u, level, company: state.c, withRemote: !!state.r, noAgencies: kept.noAgencies, ...over });
 
-function marketLine(parsed, note = '') {
-  const sector = outlook && S.sectorFor(parsed);
-  if (!sector) return '';
-  const s = outlook.sectors[sectorChosen || sector.slug], yoy = MM.since(s.values, 52), pre = MM.sincePreCovid(s.values);
+/* how the field's open ads moved in a year, with what that figure is and is not, beside it */
+function proxyLine(s) {
+  const yoy = MM.since(s.values, 52), pre = MM.sincePreCovid(s.values);
   const [, move, joint] = MM.phrase(yoy).match(/^(.*) (as|from)$/);
-  return `<p class="pulse ${tone(yoy)}"><button type="button" data-tab="trend">All open job ads in <b>${esc(s.name)}</b> are <b>${move}</b> ${joint} a year ago, and ${
-    Math.abs(pre) < 3 ? 'about level with' : `${Math.abs(Math.round(pre))}% ${pre > 0 ? 'above' : 'below'}`} before COVID. <span>See the trend →</span></button>
-    ${note && !sectorChosen ? `<small>${note}</small>` : sector.close || sectorChosen ? '' : `<small>Indeed, the source, does not track this job by name. This is its nearest field.</small>`}</p>`;
+  return `<div class="proxy ${tone(yoy)}"><p class="eyebrow">Closest available market proxy: ${esc(s.name)}</p>
+    <p class="lead">Open job ads are ${move} ${joint} a year ago, and ${Math.abs(pre) < 3 ? 'about level with' : `${Math.abs(Math.round(pre))}% ${pre > 0 ? 'above' : 'below'}`} before COVID.</p>
+    <p class="fine">This counts every ad still online. It can rise in a slow market, when jobs stay open longer, so it does not say work is easier to find: see <button type="button" class="link" data-tab="runway">Runway</button>.</p></div>`;
 }
 /* the going rate for the job and place, so it says whose ads it counts: not the date, employer or pay filters */
 function payLine(list, partial) {
   const stats = S.payStats(list);
   if (!stats) return `<p class="paid none">Too few employers here list a pay range to say what is typical.</p>`;
-  return `<p class="paid">Typical listed pay <b>${k(stats.p25)} – ${k(stats.p75)}</b> <small>Middle half across ${num(stats.employers)} employers${level === 'any' ? '' : `’ ${levelAs(level)} ads`}${state.w === 'all' ? '' : ' here'}, past 30 days${partial ? ', newest ads only' : ''}</small></p>`;
+  return `<p class="paid">Listed pay <b>${k(stats.p25)} – ${k(stats.p75)}</b> <small>middle half of ${num(stats.employers)} employers${level === 'any' ? '' : `’ ${levelAs(level)} ads`}${partial ? ', newest ads only' : ''}</small></p>`;
 }
 
 /* ways out of an empty list, each with what it would show. counted says which titles the list takes. */
@@ -481,7 +516,7 @@ async function nearby(parsed, mine) {
     const text = parsed.words.filter(w => w !== drop).join(' '), asked = S.parse(text), takes = S.counts(asked, !!state.l);
     const { plan, summary, list } = await load(asked, state.w).catch(() => ({ plan: {}, list: [] }));
     /* a very broad word holds only its newest ads: give its own total, or say the figure is a floor */
-    const whole = plan.partial && !state.p && state.d === 30 && level === 'any' && !asked.level;
+    const whole = plan.partial && !state.p && state.d === 30 && level === 'any' && !asked.level && !kept.noAgencies;
     const n = whole ? summary.n : S.group(S.filter(list, filters({ company: '' }))).filter(c => takes(c.title)).length;
     if (n) out.push([text, n, plan.partial && !whole ? '+' : whole && countedOn() ? `, ${countedOn()}` : '']);
   }
@@ -496,7 +531,7 @@ async function alsoSearch(parsed, mine) {
   const counted = await Promise.all((related.length ? related : shorter).slice(0, 5).map(async name => {
     const asked = S.parse(name), takes = S.counts(asked, false);
     const { plan, list } = await load(asked, state.w).catch(() => ({ plan: {}, list: [] }));
-    return [name, plan.partial ? 0 : S.group(S.filter(list, { where: state.w, days: 30, level: levelFor('', asked) })).filter(c => takes(c.title)).length];
+    return [name, plan.partial ? 0 : S.group(S.filter(list, { where: state.w, days: 30, level: S.levelOf('', asked), noAgencies: kept.noAgencies })).filter(c => takes(c.title)).length];
   }));
   const at = document.getElementById('also'), some = counted.filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
   if (!at || mine !== token || !some.length) return;
@@ -504,35 +539,50 @@ async function alsoSearch(parsed, mine) {
   at.hidden = false;
 }
 
-/* internships are in no other list, so typing the word shows them, and says so */
-function levelNote(parsed) {
-  if (parsed.level !== 'intern' || level !== 'intern' || state.l) return '';
-  return `<p class="note">Showing internship ads, as you typed. <button type="button" class="link" data-set='{"l":"any"}'>Show all levels</button></p>`;
+/* what is narrowing the list besides the search itself, so a filter left on is never a surprise */
+function narrowing(parsed) {
+  const typed = parsed && parsed.level && !state.l;
+  return [state.d < 30 && postedIn(state.d), state.p && `${state.x ? 'pay reaching' : 'pay from'} ${k(state.p)}${state.u ? ', or not listed' : ''}`, level !== 'any' && `${levelName(level)}${typed ? ', from your title' : ''}`,
+    state.c && `only ${state.c}`, kept.noAgencies && 'no staffing agencies', kept.noApplied && 'applied jobs hidden'].filter(Boolean);
 }
-
 /* the date, pay, level and remote filters, for a title or a set of skills. jobs(over): how many the list would hold
    with those filters changed. */
 function filterControls(f, jobs, extra = '') {
   const { cards, fresh } = f;
   const hidden = state.p && !state.u ? jobs({ unlisted: true }) - cards.length : 0;
   /* what ticking the box would really add */
-  const remote = ['all', 'remote'].includes(state.w) ? 0 : jobs({ withRemote: true }) - jobs({ withRemote: false });
+  const inState = !['all', 'remote'].includes(state.w);
+  const remote = inState ? jobs({ withRemote: true }) - jobs({ withRemote: false }) : 0;
   const reaching = state.p && !state.x ? jobs({ floor: false }) - cards.length : 0;
-  const select = (id, text, options, value) => `<label class="pick"><span>${text}</span><select data-filter="${id}">${options.map(([v, t]) => `<option value="${v}"${String(v) === String(value) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  /* a short list also shows related jobs, which the switches have to reach */
+  const listed = f.near ? [...f.near.exact, ...f.near.related.map(x => x.card)] : null;
+  const agencies = listed ? listed.filter(c => S.isAgency(c.company)).length : jobs({ noAgencies: false }) - jobs({ noAgencies: true });
+  const sent = (listed || cards).filter(c => postings(c).some(appliedAd)).length;
+  const select = (id, text, options, value) => `<select data-filter="${id}" aria-label="${text}">${options.map(([v, t]) => `<option value="${v}"${String(v) === String(value) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const check = (id, on_, text) => `<label class="check"><input type="checkbox" data-filter="${id}"${on_ ? ' checked' : ''}> ${text}</label>`;
   return `<div class="filters">
     <div class="seg" role="group" aria-label="Posted within">${[[1, '1 day'], [3, '3 days'], [7, '7 days'], [14, '14 days'], [30, '30 days']].map(([d, t]) => `<button type="button" data-days="${d}" aria-pressed="${state.d === d}">${t}</button>`).join('')}</div>
     <div class="picks">
-      ${select('p', 'Pay at least', [[0, 'Any'], ...[60, 80, 100, 120, 140, 160, 180, 200, 250].map(v => [v * 1000, `$${v}k+`])], state.p)}
+      ${select('p', 'Pay at least', [[0, 'Any pay'], ...[60, 80, 100, 120, 140, 160, 180, 200, 250].map(v => [v * 1000, `$${v}k+`])], state.p)}
       ${select('l', 'Level', S.LEVEL_GROUPS.map(g => [g.id, g.label]), level)}
     </div>
     ${state.p ? `<p class="fine">${state.x ? `Every ad whose listed pay reaches ${k(state.p)}.` : `Ads whose listed pay starts at ${k(state.p)} or higher.`}</p>` : ''}
-    ${state.p ? `<label class="check"><input type="checkbox" data-filter="x"${state.x ? ' checked' : ''}> Also pay that reaches ${k(state.p)} but starts lower, or says only “up to”${state.x ? '' : ` (${num(reaching)} more)`}</label>` : ''}
-    ${remote > 0 || state.r ? `<label class="check"><input type="checkbox" data-filter="r"${state.r ? ' checked' : ''}> Also show ${num(remote)} remote jobs not tied to a state</label>` : ''}
-    ${state.p ? `<label class="check"><input type="checkbox" data-filter="u"${state.u ? ' checked' : ''}> Include ads with no pay listed${hidden ? ` (${num(hidden)} more)` : ''}</label>` : ''}
+    ${state.p ? check('x', state.x, `Also pay that reaches ${k(state.p)} but starts lower, or says only “up to”${state.x ? '' : ` (${num(reaching)} more)`}`) : ''}
+    ${remote > 0 || state.r ? check('r', state.r, `Also show ${num(remote)} remote jobs not tied to a state (of ${num(jobs({ where: 'remote' }))} remote in the US)`) : ''}
+    ${state.p ? check('u', state.u, `Include ads with no pay listed${hidden ? ` (${num(hidden)} more)` : ''}`) : ''}
+    ${agencies > 0 || kept.noAgencies ? check('agencies', kept.noAgencies, `Hide staffing agencies${agencies ? ` (${num(agencies)} ${agencies === 1 ? 'job' : 'jobs'})` : ''}`) : ''}
+    ${sent || kept.noApplied ? check('applied', kept.noApplied, `Hide jobs you applied to (${num(sent)})`) : ''}
     ${state.c ? `<button type="button" class="chip on" data-set='{"c":""}' aria-label="Stop showing only ${esc(state.c)}">Only ${esc(state.c)} ×</button>` : ''}
     ${fresh.length ? `<button type="button" class="chip${onlyNew ? ' on' : ''}" data-newonly aria-pressed="${onlyNew}">${num(fresh.length)} new ${sinceText(f.since)}: ${onlyNew ? 'show all' : 'show only these'}</button>` : ''}
     ${extra}
   </div>`;
+}
+/* under a list: the jobs hidden from it, which can always be brought back */
+function hiddenList(cards, isNew) {
+  const gone = cards.filter(isHidden);
+  if (!gone.length) return '';
+  return `<p class="hiddenrow"><button type="button" class="ghost" data-showhidden aria-expanded="${showHidden}">${showHidden ? 'Close' : 'Show'} hidden (${num(gone.length)})</button></p>
+    ${showHidden ? `<ul class="jobs">${gone.map(card => jobCard(card, isNew(card))).join('')}</ul>` : ''}`;
 }
 const elsewhere = what => {
   const links = new URLSearchParams({ q: what, l: state.w === 'all' ? 'United States' : state.w === 'remote' ? 'Remote' : STATES[state.w] });
@@ -541,63 +591,85 @@ const elsewhere = what => {
 };
 const moreButton = left => (left > 0 ? `<button type="button" class="primary wide" data-more>Show 25 more <small>${num(left)} left</small></button>` : '');
 
+const RELATED = 60;                  // the most related jobs a short list takes in
 function jobsTab(parsed, f) {
-  const { list, cards, plan, fresh, isNew, inTitle } = f;
+  const { list, cards, plan, fresh, isNew, inTitle, near } = f;
   const showing = onlyNew && fresh.length ? fresh : cards;
   const takes = c => state.b || inTitle(c.title);
   const jobs = over => S.group(S.filter(list, filters(over))).filter(takes).length;
-  const controls = filterControls(f, jobs, `${levelNote(parsed)}
+  const controls = filterControls(f, jobs, `${f.broader && !state.b && !near ? `<button type="button" class="chip" data-broader aria-pressed="false">Also show ${num(f.broader)}${plan.partial ? '+' : ''} broader ${f.broader === 1 ? 'job' : 'jobs'}</button>` : ''}
+    ${state.b ? '<button type="button" class="chip on" data-broader aria-pressed="true">✓ Broader jobs shown</button>' : ''}
     ${parsed.choices.length ? `<div class="chips"><span class="fine">Did you mean</span>${parsed.choices.map(r => `<button type="button" class="chip" data-set='${esc(JSON.stringify({ q: r.name }))}'>${esc(r.name)}</button>`).join('')}</div>` : ''}
     ${plan.partial ? `<p class="note">“${esc(parsed.name)}” is very broad: ${num(f.summary.n)} jobs${countedOn() ? `, ${countedOn()}` : ''}. Only the newest ads are searched here. Pick a state, or add a word, to search all of them.</p>` : ''}`);
-  if (!cards.length) {
-    /* nothing says what was typed, but broader jobs may: offer them before loosening any filter */
-    const broad = !state.b && f.broader ? `<div class="empty"><h2>No title here says “${esc(parsed.name)}”</h2><p>${plural(f.broader, 'broader job')} ${f.broader === 1 ? 'matches' : 'match'} these filters.</p><div class="chips"><button type="button" class="chip" data-broader>Show ${f.broader === 1 ? 'it' : 'them'}</button></div></div>` : '';
-    return controls + (broad || empty(parsed, list, plan.partial, picked => { const test = S.counts(parsed, picked || !!state.l); return c => state.b || test(c.title); }));
+  if (!cards.length && !near) {
+    return controls + empty(parsed, list, plan.partial, picked => { const test = S.counts(parsed, picked || !!state.l || !!parsed.level); return c => state.b || test(c.title); });
   }
-  /* titles closest to the typed one come first; dates run newest first within each group */
-  const close = S.closeness(parsed), tiers = [[], [], []];
-  for (const c of showing) tiers[inTitle(c.title) ? 0 : Math.max(1, close(c.title))].push(c);
-  const sections = tiers[1].length || tiers[2].length ? ['Closest to your title', parsed.level && !state.l ? 'Other levels' : 'Same work, other titles', 'Related titles'] : null;
-  const ordered = tiers.flatMap((t, i) => S.spread(t).map(card => ({ card, i })));
+  let rows, total, tally = '';
+  const short = near && !(onlyNew && fresh.length);
+  if (short) {
+    /* too few say what was typed: those first, then the nearest others, each saying why it is there */
+    const exact = shownCards(near.exact), open = near.related.map(x => ({ ...x, card: view(x.card) })).filter(x => x.card);
+    const within = open.filter(x => !x.other), outside = open.filter(x => x.other), others = [...within, ...outside];
+    const heading = (text, n) => `<li class="group"><h2>${text} <span>${n}</span></h2></li>`;
+    rows = `${exact.length ? heading('Exact matches', exact.length) : ''}${S.spread(exact).map(card => jobCard(card, isNew(card))).join('')}
+      ${others.slice(0, Math.max(0, shown - exact.length)).map(({ card, why, other }, at) => `${!at && !other ? heading('Closest related roles', `${within.length}${near.more}`) : ''}${other && (!at || !others[at - 1].other) ? heading('Other levels, outside your filter', `${outside.length}`) : ''}${jobCard(card, isNew(card), why)}`).join('')}`;
+    total = exact.length + others.length;
+    tally = `<p class="tally">Exact matches (${num(exact.length)}) · Closest related roles (${num(within.length)}${near.more})${outside.length ? ` · Other levels (${num(outside.length)})` : ''}</p>`;
+  } else {
+    /* titles closest to the typed one come first; dates run newest first within each group */
+    const close = S.closeness(parsed), tiers = [[], [], []];
+    for (const c of shownCards(showing)) tiers[close(c.title)].push(c);
+    const sections = tiers[1].length || tiers[2].length ? ['Closest to your title', parsed.level ? 'Same job, other wording' : 'Same work, other titles', 'Related titles'] : null;
+    const ordered = tiers.flatMap((t, i) => S.spread(t).map(card => ({ card, i })));
+    rows = ordered.slice(0, shown).map(({ card, i }, at) => `${sections && (!at || ordered[at - 1].i !== i) ? `<li class="group"><h2>${sections[i]} <span>${num(tiers[i].length)}</span></h2></li>` : ''}${jobCard(card, isNew(card))}`).join('');
+    total = ordered.length;
+  }
   return `${controls}
-    ${cards.length < 25 && !plan.partial ? '<div class="also" id="also" hidden></div>' : ''}
-    <ul class="jobs">${ordered.slice(0, shown).map(({ card, i }, at) => `${sections && (!at || ordered[at - 1].i !== i) ? `<li class="group"><h2>${sections[i]} <span>${num(tiers[i].length)}</span></h2></li>` : ''}${jobCard(card, isNew(card))}`).join('')}</ul>
-    ${moreButton(ordered.length - shown)}
+    ${tally}
+    ${cards.length < 25 && !plan.partial && !short ? '<div class="also" id="also" hidden></div>' : ''}
+    <ul class="jobs">${rows}</ul>
+    ${moreButton(total - shown)}
+    ${short ? '<div class="also" id="also" hidden></div>' : ''}
+    ${hiddenList(short ? [...near.exact, ...near.related.map(x => x.card)] : showing, isNew)}
     ${elsewhere(parsed.name)}`;
 }
 
 /* ---------- jobs asking for skills ---------- */
-const ROLE_PILLS = 8;                // roles shown before "more"
-function rolePills(roles_) {
+const ROLE_PILLS = 10;               // roles whose share of the jobs is said aloud
+function rolePills(roles_, total) {
   if (!roles_.length) return '';
-  const pill = r => `<button type="button" class="chip role${state.j === (r.id || 'other') ? ' on' : ''}" data-role="${r.id || 'other'}" aria-pressed="${state.j === (r.id || 'other')}">${esc(r.id ? roles.by[r.id].name : 'Other titles')} <b>${num(r.jobs)}</b>${r.pay ? ` <small>${k(r.pay.median)}</small>` : ''}</button>`;
-  const named = roles_.filter(r => r.id), rest = [...named.slice(ROLE_PILLS), ...roles_.filter(r => !r.id)];
-  const open = rest.some(r => state.j === (r.id || 'other'));
+  const pill = r => `<button type="button" class="chip role${state.j === (r.id || 'other') ? ' on' : ''}" data-role="${r.id || 'other'}" aria-pressed="${state.j === (r.id || 'other')}">${esc(r.id ? roleName(r.id) : 'Other titles')} <b>${num(r.jobs)}</b>${r.pay ? ` <small>${k(r.pay.median)}</small>` : ''}</button>`;
+  const named = roles_.filter(r => r.id), other = roles_.find(r => !r.id);
+  const top = named.slice(0, ROLE_PILLS).reduce((t, r) => t + r.jobs, 0), more = named.slice(ROLE_PILLS), rest = more.reduce((t, r) => t + r.jobs, 0);
+  /* one swipeable strip, so the jobs stay near the top of a phone screen */
   return `<section class="pivot"><h2>Roles asking for ${esc(skillsText(chosen()))}</h2>
-    <div class="chips">${named.slice(0, ROLE_PILLS).map(pill).join('')}</div>
-    ${rest.length ? `<details class="rest"${open ? ' open' : ''}><summary>${plural(named.length - Math.min(named.length, ROLE_PILLS), 'more role')} and other titles</summary><div class="chips">${rest.map(pill).join('')}</div></details>` : ''}
-    <p class="fine">Tap a role to see its jobs. Pay is the typical listed midpoint over 30 days, shown where five or more employers give one.</p></section>`;
+    <div class="strip2">${[...named, ...(other ? [other] : [])].map(pill).join('')}</div>
+    <p class="fine">${named.length > ROLE_PILLS ? `Top ${ROLE_PILLS}: ${num(top)} of ${num(total)} jobs · ${num(more.length)} more roles: ${num(rest)} · ` : ''}Other titles: ${num(other ? other.jobs : 0)}</p></section>`;
 }
 function pairedSkills(list_) {
   if (!list_.length || chosen().length >= S.MOST) return '';
-  return `<section class="pivot"><h2>Often paired with</h2><div class="chips">${list_.map(x => `<button type="button" class="chip" data-addskill="${x.id}" aria-label="Add ${esc(x.name)}: ${num(x.jobs)} of these jobs ask for it">＋ ${esc(x.name)} <small>${num(x.jobs)}</small></button>`).join('')}</div></section>`;
+  return `<section class="pivot"><h2>Often paired with</h2><div class="strip1">${list_.map(x => `<button type="button" class="chip" data-addskill="${x.id}" aria-label="Add ${esc(x.name)}: ${num(x.jobs)} of these jobs ask for it">＋ ${esc(x.name)} <small>${num(x.jobs)}</small></button>`).join('')}</div></section>`;
 }
 function skillJobsTab(parsed, f) {
   const { list, cards, fresh, isNew } = f;
   const showing = onlyNew && fresh.length ? fresh : cards;
   const jobs = over => S.group(S.filter(list, filters(over))).length;
   const controls = filterControls(f, jobs);
-  const pivot = `${rolePills(f.roles)}${pairedSkills(f.paired)}`;
+  const pivot = rolePills(f.roles, f.total), paired = pairedSkills(f.paired);
   if (!cards.length) {
     const tries = offers(list, false, () => () => true);
     if (state.j) tries.unshift(`<button type="button" class="chip" data-role="${state.j}">All roles</button>`);
-    return `${controls}${pivot}<div class="empty"><h2>No ${state.j ? `${esc(roleName(state.j))} ` : ''}jobs ask for ${esc(skillsText(chosen()))} with these filters</h2>
+    return `${controls}${pivot}${paired}<div class="empty"><h2>No ${state.j ? `${esc(roleName(state.j))} ` : ''}jobs ask for ${esc(skillsText(chosen()))} with these filters</h2>
       ${tries.length || chosen().length > 1 ? `<p>Try one of these:</p><div class="chips">${tries.join('')}${chosen().length > 1 ? chosen().map(id => `<button type="button" class="chip" data-unskill="${id}">Without ${esc(S.skillName(id))}</button>`).join('') : ''}</div>` : ''}</div>`;
   }
+  const listed = S.spread(shownCards(showing));
+  const rows = listed.slice(0, shown).map(card => jobCard(card, isNew(card)));
+  if (paired) rows.splice(3, 0, `<li class="between">${paired}</li>`);
   return `${controls}${pivot}
-    <ul class="jobs">${S.spread(showing).slice(0, shown).map(card => jobCard(card, isNew(card))).join('')}</ul>
-    ${moreButton(showing.length - shown)}
-    <p class="fine">A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed.</p>
+    <ul class="jobs">${rows.join('')}</ul>
+    ${moreButton(listed.length - shown)}
+    ${hiddenList(showing, isNew)}
+    <p class="fine">A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed. A role’s pay is the typical listed midpoint, shown where five or more employers give one.</p>
     ${elsewhere(parsed.name === skillsText(chosen()) ? chosen().map(S.skillName).join(' ') : `${parsed.name} ${chosen().map(S.skillName).join(' ')}`)}`;
 }
 
@@ -605,9 +677,15 @@ function whoTab(parsed, f) {
   const { summary } = f, list = f.sample;      // every employer, even while the list shows one
   const plan = f.plan.employer ? { ...f.plan, partial: true } : f.plan;
   const inPlace = S.group(S.filter(list, filters({ company: '' })));
-  const unfiltered = state.d === 30 && !state.p && level === 'any';
+  const unfiltered = state.d === 30 && !state.p && level === 'any' && !kept.noAgencies;
   const whole = plan.partial && state.w === 'all' && unfiltered;      // the summary counted every ad
-  const top = whole ? summary.companies.map(([company, jobs]) => ({ company, jobs })) : S.companies(inPlace);
+  /* the ranking is of employers hiring for themselves */
+  const own = inPlace.filter(c => !S.isAgency(c.company));
+  const top = whole ? summary.companies.map(([company, jobs]) => ({ company, jobs })).filter(e => !S.isAgency(e.company)) : S.companies(own);
+  const staffed = whole ? 0 : inPlace.length - own.length;
+  /* the same count the "Also show remote jobs" box adds to the list */
+  const adds = ['all', 'remote'].includes(state.w) ? 0
+    : S.group(S.filter(list, filters({ company: '', withRemote: true }))).length - S.group(S.filter(list, filters({ company: '', withRemote: false }))).length;
   const everywhere = summary ? null : S.group(S.filter(list, filters({ where: 'all', company: '' })));
   const counts = summary ? summary.states : S.byState(everywhere);
   const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
@@ -618,15 +696,15 @@ function whoTab(parsed, f) {
   const spanning = inState.filter(c => c.states.length > 1).length;
   return `<section class="panel"><h2>Who’s hiring most ${esc(where(state.w))}</h2>
       ${plan.partial && !whole ? '<p class="fine">Counted among the newest ads only. Pick a state to count them all.</p>' : ''}
-      ${top.length ? `<ol class="employers">${top.map(e => `<li><button type="button" data-set='${esc(JSON.stringify({ c: e.company, t: 'jobs' }))}'>
-        <span class="name">${esc(e.company)}</span><span class="n">${plural(e.jobs, 'job')}</span><i style="width:${Math.max(3, (e.jobs / most) * 100)}%"></i></button></li>`).join('')}</ol>
-        <p class="fine">Tap an employer to see its jobs.</p>` : `<p>${plan.partial && !whole ? 'None among the newest ads. Pick a state to search every one.' : 'No jobs match these filters.'}</p>`}
+      ${top.length ? `<p class="fine">Tap an employer to see its jobs.${staffed ? ` Staffing agencies are left out of this ranking: ${plural(staffed, 'job')}.` : ' Staffing agencies are left out of this ranking.'}</p>
+        <ol class="employers">${top.map(e => `<li><button type="button" data-set='${esc(JSON.stringify({ c: e.company, t: 'jobs' }))}'>
+        <span class="name">${esc(e.company)}</span><span class="n">${plural(e.jobs, 'job')} <span aria-hidden="true">›</span></span><i style="width:${Math.max(3, (e.jobs / most) * 100)}%"></i></button></li>`).join('')}</ol>` : `<p>${plan.partial && !whole ? 'None among the newest ads. Pick a state to search every one.' : 'No jobs match these filters.'}</p>`}
     </section>
     <section class="panel"><h2>Where the jobs are</h2>
       ${summary && !unfiltered ? `<p class="fine">The map counts all ads from the past 30 days, before your filters${countedOn() ? `, ${countedOn()}` : ''}.</p>` : summary && countedOn() ? `<p class="fine">Totals ${countedOn()}.</p>` : ''}
       ${place > 0 ? `<p>${esc(STATES[state.w])} has <b>${num(counts[state.w])}</b>${ranked[0][0] === state.w ? ', the most of any state.' : `, ranking number ${place}. ${esc(STATES[ranked[0][0]])} leads with ${num(ranked[0][1])}.`}${spanning ? ` Of ${esc(STATES[state.w])}’s ${num(inState.length)}, ${num(inState.length - spanning)} are only there and ${num(spanning)} are also open elsewhere.` : ''}</p>`
         : ranked.length ? `<p>Most are in ${ranked.slice(0, 3).map(([code, n]) => `<b>${esc(STATES[code])}</b> (${num(n)})`).join(', ')}.</p>` : ''}
-      ${remoteCount != null ? `<p><button type="button" class="chip" data-set='{"w":"remote","t":"jobs"}'>${num(remoteCount)} ${place === null ? '' : 'across the US '}are open to remote work</button></p>` : ''}
+      ${remoteCount != null ? `<p><button type="button" class="chip" data-set='{"w":"remote","t":"jobs"}'>${num(remoteCount)} ${place === null ? '' : 'across the US '}are open to remote work</button></p>${adds ? `<p class="fine">Of those, ${num(adds)} are not tied to a state and are not in the ${esc(STATES[state.w])} count: the “Also show remote jobs” box on Jobs adds them. The rest are tied to particular states or already counted.</p>` : ''}` : ''}
       ${C.map({ counts, names: STATES, chosen: state.w })}
       <p class="fine">Tap a state to see its jobs. An ad open in several states counts in each.</p>
     </section>`;
@@ -687,10 +765,10 @@ function trendTab(parsed, f, payFor = parsed, note = '') {
     .map(([id, v]) => `<option value="${id}"${id === slug ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>`;
   return `<section class="panel"><h2>Job ads for your field, then and now</h2>
       ${choose}
+      ${s ? proxyLine(s) : ''}
       ${note && !sectorChosen ? `<p class="fine">${note}${sector ? ' Change it above if another fits better.' : ''}</p>` : sector && !sector.close && !sectorChosen ? '<p class="fine">Indeed does not track this job by name; this is its nearest field. Change it above if another fits better.</p>' : ''}
       <table class="compare"><thead><tr><th scope="col">Today compared with</th>${s ? `<th scope="col">${esc(s.name)}</th>` : ''}<th scope="col">All jobs</th></tr></thead>
       <tbody>${all.map((row, i) => `<tr><th scope="row">${row.label}</th>${mine ? `<td>${change(mine[i].pct)}</td>` : ''}<td>${change(row.pct)}</td></tr>`).join('')}</tbody></table>
-      <p class="note">These count every ad still online. That can grow in a slow market, when jobs stay open longer, so it can rise while <button type="button" class="link" data-tab="runway">Runway</button> says finding work is harder.</p>
       <h3>Job ads since February 2020 <small>100 = the level before COVID · four-week averages · now against then:</small></h3>
       ${C.line({ dates: outlook.dates, series, base: 100, label: `Job ads since 2020 for ${s ? s.name : 'all jobs'}` })}
       <p class="fine">Indeed Hiring Lab, all ads online, seasonal swings mostly removed, to ${day(outlook.through)}. Each comparison averages four weeks. These are whole fields, not one job title.</p>
@@ -721,11 +799,22 @@ function tabsBar() {
 }
 const watched = () => kept.searches.findIndex(s => savedKey(s) === savedKey(state));
 const actions = () => `<div class="actions">
-    <button type="button" class="ghost" data-watch aria-pressed="${watched() >= 0}">${watched() >= 0 ? '✓ Watching this search' : '＋ Watch this search'}</button>
+    <button type="button" class="ghost" data-watch aria-pressed="${watched() >= 0}" aria-label="${watched() >= 0 ? 'Stop watching this search' : 'Watch this search'}">${watched() >= 0 ? '✓ Watching' : '＋ Watch'}</button>
     <button type="button" class="ghost" data-share>Share</button>
   </div>`;
+const remindLink = () => (watched() >= 0 ? '<button type="button" class="link" data-remind="">Remind me weekly</button>' : '');
 const narrowedBy = () => [state.d === 1 ? 'posted today or yesterday' : `posted in the last ${state.d} days`,
   state.p ? `${state.x ? 'pay reaching' : 'pay starting at'} ${k(state.p)} or more${state.u ? ' (and ads with no pay listed)' : ''}` : '', level !== 'any' ? `${levelAs(level)} titles` : '', state.c ? `at ${state.c}` : ''].filter(Boolean).join(', ');
+/* the line under the headline: what was counted, or, when something is narrowing it, a badge and a way out */
+const countedBy = parsed => {
+  const on = narrowing(parsed);
+  return on.length ? `<span class="active">Filtered: ${esc(on.join(' · '))}</span> <button type="button" class="link" data-clear>Clear</button>` : esc(narrowedBy());
+};
+/* jobs the headline counts and the list leaves out */
+const leftOut = cards => {
+  const hidden = cards.filter(isHidden).length, sent = kept.noApplied ? cards.filter(c => !isHidden(c) && !offered(c)).length : 0;
+  return `${hidden ? ` · ${num(hidden)} hidden` : ''}${sent ? ` · ${num(sent)} applied, not listed` : ''}`;
+};
 /* what is new in this search since it was last looked at, when it is a watched one */
 function freshIn(list) {
   const at = watched();
@@ -746,20 +835,11 @@ const rebuilt = () => '<h1 tabindex="-1">The jobs were just updated</h1><p>Reloa
 /* the name over the results: what was typed, or the role's own name when that is what was typed. A level picked
    from the list takes the place of the rank in the words. */
 function headName(parsed) {
-  if (parsed.role && (S.wholeRole(parsed) || (parsed.role.short || []).includes(roles.norm(parsed.query).trim()))) return parsed.role.name;
-  const said = state.l && state.l !== 'intern' ? parsed.query.replace(/\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|associate|entry[- ]level|interns?|internship)\b/gi, ' ').replace(/\s+/g, ' ').trim() : parsed.query;
+  if (parsed.role && (S.wholeRole(parsed) || (parsed.role.short || []).includes(roles.norm(parsed.core).trim()))) return parsed.role.name;
+  /* the rank typed is in the Level filter, so the name is the job without it */
+  const said = state.l && state.l !== 'intern' && !S.hasJobWords(parsed.core) ? parsed.core.replace(/\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|associate|entry[- ]level|interns?|internship)\b/gi, ' ').replace(/\s+/g, ' ').trim() : parsed.core;
   return titled(said || parsed.query);
 }
-/* the jobs the headline leaves out, offered and never mixed in unasked */
-function broaderToggle(parsed, broader, partial) {
-  if (!broader && !state.b) return '';
-  const jobs = broader === 1 ? 'job' : 'jobs';
-  /* "broader Project Manager jobs"; where the role has the name already on screen, they are only related */
-  const what = !parsed.role ? `${jobs} at other levels` : roles.norm(parsed.role.name) === roles.norm(parsed.name) ? `related ${jobs}` : `broader ${parsed.role.name} ${jobs}`;
-  return `<p class="broader"><button type="button" class="chip${state.b ? ' on' : ''}" data-broader aria-pressed="${!!state.b}">${state.b ? `✓ Also showing ${num(broader)}${partial ? '+' : ''} ${esc(what)}` : `Also show ${num(broader)}${partial ? '+' : ''} ${esc(what)}`}</button>
-    <small>The count and pay above cover only titles closest to yours.</small></p>`;
-}
-
 function draw(header, body, options) {
   app.querySelector('.answer').innerHTML = header;
   app.querySelector('.content').innerHTML = body;
@@ -775,7 +855,7 @@ function draw(header, body, options) {
 
 async function results(options) {
   const mine = ++token, parsed = S.parse(state.q);
-  level = levelFor(state.l, parsed);
+  level = S.levelOf(state.l, parsed);
   parsed.name = headName(parsed);
   frame(parsed.name, options);
   let loaded;
@@ -790,12 +870,24 @@ async function results(options) {
       return void go({ q: corrected.to }, { push: false });
     }
   }
-  /* the headline and pay count the titles that say what was typed; the rest are shown only when asked for */
-  const says = S.counts(parsed, !!state.l), inTitle = title => says(title);
+  /* the headline and pay count the titles that have the job's words; the rest are shown only when asked for, or when
+     there are too few to stop there. A level typed or picked is the filter, so the rank need not be in the title. */
+  const says = S.counts(parsed, !!(state.l || parsed.level)), inTitle = title => says(title);
   const every = S.group(S.filter(list, filters()));
   const exact = every.filter(c => inTitle(c.title));
   const broader = every.length - exact.length;
   const cards = state.b ? every : exact;
+  let near = null;
+  if (!parsed.ambiguous && !state.b && !state.c && !plan.partial && cards.length < S.FEW) {
+    /* neighbouring roles are only fetched for a short list */
+    const ids = ((parsed.role && parsed.role.related) || []).filter(id => meta.roles[id]);
+    const files_ = await Promise.all(ids.map(id => jobFile(`r/${id}.json`).catch(() => null)));
+    if (mine !== token) return;
+    const neighbours = ids.map((id, i) => ({ name: roles.by[id].name, ads: files_[i] ? S.ads([files_[i]], []) : [] }));
+    const close = S.closeness(parsed), first = cards.filter(c => close(c.title) === 0);
+    const others = S.related(parsed, first, parsed.extra.length && parsed.kind === 'role' ? S.ads(data, []) : list, neighbours, filters(), !state.l, RELATED + 1);
+    if (others.length) near = { exact: first, related: others.slice(0, RELATED), more: others.length > RELATED ? '+' : '' };
+  }
   const month = S.group(S.filter(list, filters({ days: 30 }))).filter(c => inTitle(c.title));
   const week = month.filter(c => c.age <= 7).length;
 
@@ -804,30 +896,29 @@ async function results(options) {
 
   const inPlace = S.filter(loaded.sample, filters({ pay: 0, company: '', days: 30 })).filter(a => inTitle(a.title));
   const sample = state.b ? loaded.sample : loaded.sample.filter(a => inTitle(a.title));
-  const f = { plan, data, summary: loaded.summary, list, sample, cards, fresh, isNew, since, broader, inTitle, stats: S.payStats(inPlace) };
-  const counted = plan.partial && state.w === 'all' && !state.p && state.d === 30 && level === 'any' && !state.c && !parsed.level;
-  const count = counted ? loaded.summary.n : exact.length, atLeast = plan.partial && !counted && count ? '+' : '';
+  const f = { plan, data, summary: loaded.summary, list, sample, cards, fresh, isNew, since, broader, inTitle, near, stats: S.payStats(inPlace) };
+  const counted = plan.partial && state.w === 'all' && !state.p && state.d === 30 && level === 'any' && !state.c && !parsed.level && !kept.noAgencies;
+  const count = counted ? loaded.summary.n : near ? near.exact.length : exact.length, atLeast = plan.partial && !counted && count ? '+' : '';
   const unsearched = atLeast === '' && plan.partial && !counted && !count;      // none in the sample says nothing about the rest
   const asSkill = S.exactSkill(state.q);
+  /* a short list is named by what was typed, since that is what its exact matches say */
+  const named = near ? titled(state.q) : parsed.name;
   const header = parsed.ambiguous ? `<h1 tabindex="-1">Which ${esc(parsed.name)} job?</h1>` : unsearched
-    ? `<h1 tabindex="-1">${esc(parsed.name)} jobs: pick your state</h1><p class="sub">${esc(narrowedBy())}. No match among the newest ads, and the rest have not been searched.</p>${marketLine(parsed)}${payLine(inPlace, true)}${actions()}` : `<p class="eyebrow">${state.p || level !== 'any' || state.c ? 'Matching your filters' : plan.partial ? 'Ads' : 'Recently posted'}</p>
-    <h1 tabindex="-1"><span class="big">${num(count)}${atLeast}</span> ${esc(parsed.name)} ${count === 1 ? 'job' : 'jobs'} ${esc(where(state.w))}</h1>
-    <p class="sub">${esc(narrowedBy())}${atLeast ? ' · counted among the newest 1,500 ads' : ''}${counted && countedOn() ? ` · ${countedOn()}` : ''}${state.d > 7 && week && !plan.partial ? ` · <b>${num(week)}</b> in the last 7 days` : ''}${fresh.length ? ` · <b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>` : ''}</p>
+    ? `<div class="headrow"><h1 tabindex="-1">${esc(parsed.name)} jobs: pick your state</h1>${actions()}</div><p class="sub">${esc(narrowedBy())}. No match among the newest ads, and the rest have not been searched.</p>${payLine(inPlace, true)}`
+    : `<div class="headrow"><h1 tabindex="-1">${near && !count ? `No exact ${esc(named)} jobs ${esc(where(state.w))}` : `<span class="big">${num(count)}${atLeast}</span> ${esc(named)} ${count === 1 ? 'job' : 'jobs'} ${esc(where(state.w))}`}</h1>${actions()}</div>
+    <p class="sub">${countedBy(parsed)}${atLeast ? ' · counted among the newest 1,500 ads' : ''}${counted && countedOn() ? ` · ${countedOn()}` : ''}${state.d > 7 && week && !plan.partial && !near ? ` · <b>${num(week)}</b> in the last 7 days` : ''}${fresh.length ? ` · <b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>` : ''}${leftOut(near ? near.exact : cards)} ${remindLink()}</p>
     ${corrected && corrected.to === state.q ? `<p class="sub">You typed “${esc(corrected.from)}”.</p>` : ''}
     ${asSkill ? `<p class="broader"><button type="button" class="chip" data-addskill="${asSkill}">Search ads asking for ${esc(S.skillName(asSkill))}</button></p>` : ''}
-    ${counted ? '' : broaderToggle(parsed, broader, plan.partial)}
-    ${marketLine(parsed)}
-    ${loaded.sample.length ? payLine(inPlace, plan.partial || plan.employer) : ''}
-    ${actions()}`;
+    ${loaded.sample.length && !(near && !S.payStats(inPlace)) ? payLine(inPlace, plan.partial || plan.employer) : ''}`;
   const body = parsed.ambiguous ? '' : state.t === 'who' ? whoTab(parsed, f) : state.t === 'trend' ? trendTab(parsed, f) : state.t === 'runway' ? runway() : jobsTab(parsed, f);
   draw(header, parsed.ambiguous ? empty(parsed, list) : tabsBar() + `<div class="tab" data-view="${state.t}">${body}</div>`, options);
   document.title = `${parsed.name} jobs ${where(state.w)} · ${NAME}`;
-  if (state.t === 'jobs' && !cards.length && !parsed.ambiguous) nearby(parsed, mine);
+  if (state.t === 'jobs' && !cards.length && !near && !parsed.ambiguous) nearby(parsed, mine);
   if (app.querySelector('#also')) alsoSearch(parsed, mine);          // only a short list has the row, and pays for its files
 }
 
 /* a role as the market figures and government pay read it */
-const roleSearch = id => ({ kind: 'role', query: roles.by[id].name, role: roles.by[id], name: roles.by[id].name, extra: [], words: S.words(roles.by[id].name), level: null, choices: [] });
+const roleSearch = id => ({ kind: 'role', query: roles.by[id].name, core: roles.by[id].name, role: roles.by[id], name: roles.by[id].name, extra: [], words: S.words(roles.by[id].name), level: null, choices: [] });
 
 async function skillResults(options) {
   const mine = ++token, ids = chosen(), what = skillsText(ids);
@@ -849,20 +940,18 @@ async function skillResults(options) {
   const inPlace = S.filter(own, filters({ pay: 0, company: '', days: 30 }));
   /* "Other titles" are outside every role, so no role's field speaks for them */
   const top = state.j === 'other' ? undefined : state.j || (roles_.find(r => r.id) || {}).id;
-  const parsed = state.j && state.j !== 'other' ? roleSearch(state.j) : { kind: 'skills', query: what, role: null, name: what, extra: [], words: [], level: null, choices: [] };
+  const parsed = state.j && state.j !== 'other' ? roleSearch(state.j) : { kind: 'skills', core: what, query: what, role: null, name: what, extra: [], words: [], level: null, choices: [] };
   const field = top ? roleSearch(top) : { ...parsed, query: '' };
   const fieldNote = !top ? 'No trend is published by skill. Choose the field closest to yours.'
     : state.j ? '' : `No trend is published by skill. This is the field of ${esc(roles.by[top].name)}, the most common role here.`;
-  const f = { plan: { files: [], partial: false }, summary: null, list: own, sample: own, cards, fresh, isNew, since, roles: roles_, paired: also, stats: S.payStats(inPlace) };
+  const f = { plan: { files: [], partial: false }, summary: null, list: own, sample: own, cards, fresh, isNew, since, roles: roles_, total: roles_.reduce((t, r) => t + r.jobs, 0), paired: also, stats: S.payStats(inPlace) };
   const named = state.j && state.j !== 'other' ? `${roles.by[state.j].name} ` : '';
-  const header = `<p class="eyebrow">${state.p || level !== 'any' || state.c ? 'Matching your filters' : 'Asked for in the ad'}</p>
-    <h1 tabindex="-1"><span class="big">${num(cards.length)}</span> ${esc(named)}${cards.length === 1 ? 'job asks' : 'jobs ask'} for ${esc(what)} ${esc(where(state.w))}</h1>
-    <p class="sub">${esc(narrowedBy())}${state.j === 'other' ? ', titles outside the listed roles' : ''}${state.d > 7 && week ? ` · <b>${num(week)}</b> in the last 7 days` : ''}${fresh.length ? ` · <b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>` : ''}</p>
-    ${top ? marketLine(field, fieldNote) : ''}
-    ${list.length ? payLine(inPlace, false) : ''}
-    ${actions()}`;
+  const header = `<div class="headrow"><h1 tabindex="-1"><span class="big">${num(cards.length)}</span> ${esc(named)}${cards.length === 1 ? 'job asks' : 'jobs ask'} for ${esc(what)} ${esc(where(state.w))}</h1>${actions()}</div>
+    <p class="sub">${countedBy(null)}${state.j === 'other' ? ', titles outside the listed roles' : ''}${state.d > 7 && week ? ` · <b>${num(week)}</b> in the last 7 days` : ''}${fresh.length ? ` · <b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>` : ''}${leftOut(cards)} ${remindLink()}</p>
+    ${list.length ? payLine(inPlace, false) : ''}`;
   if (state.t === 'jobs') {
-    try { await addLinks(rare, S.spread(onlyNew && fresh.length ? fresh : cards).slice(0, shown)); }
+    const listed = onlyNew && fresh.length ? fresh : cards;
+    try { await addLinks(rare, [...S.spread(shownCards(listed)).slice(0, shown), ...(showHidden ? listed.filter(isHidden) : [])]); }
     catch (error) { if (mine === token) app.querySelector('.answer').innerHTML = error.stale ? rebuilt() : failed(); return; }
     if (mine !== token) return;
   }
@@ -898,11 +987,19 @@ function runway() {
   const rate = (title, series, explain) => `<div class="stat"><b>${last(series).toFixed(1)}%</b><span>${title}</span><small>${explain}${yearAgo(series) == null ? '' : ` A year earlier: ${yearAgo(series).toFixed(1)}%.`}</small></div>`;
   const apps = outlook.applications;
   const off = outlook.layoffs;
-  return `<section class="panel"><h2>Is it bad for everyone?</h2>
+  return `<section class="panel" id="money"><h2>How long your money lasts</h2>
+      <form class="money-form">
+        ${[['savings', 'Savings you can use', '$'], ['severance', 'Severance, after tax', '$'], ['spend', 'Essential spending a month', '$'], ['health', 'Health insurance a month (COBRA or other), if not in spending', '$'], ['benefit', 'Unemployment benefit a week', '$'], ['weeks', 'Weeks the benefit lasts', '']].map(([id, text, mark]) => `<label><span>${text}</span><span class="input">${mark}<input type="text" inputmode="numeric" autocomplete="off" name="${id}" value="${esc(mark ? T.commas(kept.money[id]) : kept.money[id] ?? '')}"${id === 'health' ? ' placeholder="Optional"' : ''}></span></label>`).join('')}
+        <label class="check"><input type="checkbox" name="taxed"${kept.money.taxed === false ? '' : ' checked'}> Take 12% off the benefit for tax (a planning guess: yours depends on income and state)</label>
+      </form>
+      <p id="runwayResult" class="lead" aria-live="polite"></p>
+      <p class="fine">Your figures stay in this browser. Benefit amounts and length differ by state: check yours at <a href="https://www.careeronestop.org/LocalHelp/UnemploymentBenefits/unemployment-benefits.aspx" target="_blank" rel="noopener">CareerOneStop</a>. For health coverage, check your COBRA notice or <a href="https://www.healthcare.gov/unemployed/" target="_blank" rel="noopener">HealthCare.gov</a>.</p>
+    </section>
+    <section class="panel"><h2>Is it bad for everyone?</h2>
       <p class="lead">${verdict}</p>
       <table class="compare"><thead><tr><th scope="col"></th><th scope="col">Latest</th><th scope="col">2019</th></tr></thead><tbody>
         <tr><th scope="row">Openings for every 100 people looking ${when(ratio)}</th><td><b>${Math.round(now * 100)}</b></td><td>${Math.round(then * 100)}</td></tr>
-        <tr><th scope="row">Weeks unemployed, the middle person ${when(r.median_weeks)}</th><td><b>${weeks.toFixed(1)}</b></td><td>${weeksThen.toFixed(1)}</td></tr>
+        <tr><th scope="row">Typical spell (median), weeks ${when(r.median_weeks)}</th><td><b>${weeks.toFixed(1)}</b></td><td>${weeksThen.toFixed(1)}</td></tr>
         <tr><th scope="row">Layoffs in a month, % of all jobs ${when(r.layoff_rate)}</th><td><b>${layoffs.toFixed(1)}%</b></td><td>${layoffsThen.toFixed(1)}%</td></tr>
         <tr><th scope="row">Unemployment, management and professional work ${when(r.professional)}</th><td><b>${last(r.professional).toFixed(1)}%</b></td><td>${before(r.professional).toFixed(1)}%</td></tr>
       </tbody></table>
@@ -923,14 +1020,6 @@ function runway() {
       <ul class="key">${parts.map(([n, v], i) => `<li><i class="d${i}"></i>${n}<b>${Math.round((v / sum) * 100)}%</b></li>`).join('')}</ul>
       <p class="fine">These are searches still going on, so finished searches can run longer.</p>
     </section>
-    <section class="panel" id="money"><h2>How long your money lasts</h2>
-      <form class="money-form">
-        ${[['savings', 'Savings you can use', '$'], ['severance', 'Severance, after tax', '$'], ['spend', 'Essential spending a month', '$'], ['health', 'Health insurance a month (COBRA or other), if not in spending', '$'], ['benefit', 'Unemployment benefit a week', '$'], ['weeks', 'Weeks the benefit lasts', '']].map(([id, text, mark]) => `<label><span>${text}</span><span class="input">${mark}<input type="number" inputmode="numeric" min="0" step="1" name="${id}" value="${esc(kept.money[id] ?? '')}"${id === 'health' ? ' placeholder="Optional"' : ''}></span></label>`).join('')}
-        <label class="check"><input type="checkbox" name="taxed"${kept.money.taxed === false ? '' : ' checked'}> Take 12% off the benefit for tax (a planning guess: yours depends on income and state)</label>
-      </form>
-      <p id="runwayResult" class="lead" aria-live="polite"></p>
-      <p class="fine">Your figures stay in this browser. Benefit amounts and length differ by state: check yours at <a href="https://www.careeronestop.org/LocalHelp/UnemploymentBenefits/unemployment-benefits.aspx" target="_blank" rel="noopener">CareerOneStop</a>. For health cover, check your COBRA notice or <a href="https://www.healthcare.gov/unemployed/" target="_blank" rel="noopener">HealthCare.gov</a>.</p>
-    </section>
     <section class="panel"><h2>Your competition</h2>
       <p>Some ways in are far less crowded than others.</p>
       <table class="compare"><thead><tr><th scope="col">How the person hired got in</th><th scope="col">Applications per hire</th></tr></thead><tbody>${Object.entries(apps.per_hire).sort((a, b) => a[1] - b[1]).map(([how, n]) => `<tr><th scope="row">${esc(how)}</th><td><b>${Math.round(n)}</b></td></tr>`).join('')}</tbody></table>
@@ -945,7 +1034,7 @@ function wireRunway() {
   const form = app.querySelector('.money-form');
   if (!form) return;
   const show = () => {
-    const v = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, text === '' ? '' : Math.max(0, Number(text))]));
+    const v = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, T.readMoney(text)]));
     v.taxed = form.taxed.checked;
     kept.money = v; keep();
     const out = app.querySelector('#runwayResult');
@@ -955,18 +1044,25 @@ function wireRunway() {
   };
   form.addEventListener('input', show);
   form.addEventListener('submit', e => e.preventDefault());
+  /* thousands get their commas once a figure is typed, so 30,000 is not read as 300,000 */
+  form.addEventListener('focusout', event => {
+    const input = event.target;
+    if (input.type !== 'text' || input.name === 'weeks') return;
+    const value = T.readMoney(input.value);
+    if (value !== '') input.value = T.commas(value);
+  });
   show();
 }
 
 /* ---------- drawing ---------- */
 const method = () => `<div class="method"><h1 tabindex="-1">About the data</h1>
   <h2>Jobs</h2><p>Ads posted in the last ${meta.days} days on employers’ own hiring systems, gathered daily by the open <a href="https://github.com/stapply-ai/ats-scrapers" target="_blank" rel="noopener">ats-scrapers</a> dataset. This is a large part of the market, not all of it: many employers use systems it does not read, and Indeed and LinkedIn carry ads it does not.</p>
-  <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up.</p>
+  <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up. Staffing and recruiting firms are labelled and left out of the employer ranking; they are known by name, so some will be missed.</p>
   <h2>Pay</h2><p>${num(meta.paid)} of ${num(meta.jobs)} ads give pay. For ${num(meta.paid_text)} it comes from a range stated in the ad’s wording, read by a program that can get one wrong: check the ad. A figure from a visa filing notice is left out. Nothing is estimated. “Typical” pay takes one figure per employer, then the middle half.</p>
   ${meta.skills ? `<h2>Skills</h2><p>${num(meta.skills.filter(s => s.n).length)} skills are tracked. An ad is tagged with one only when its title or wording names it, with extra care for words that also mean something else. An employer’s ads are not tagged with its own product unless the title names it. Ads that ask for a skill in other words are missed, and an ad that only mentions it in passing can be counted.</p>` : ''}
   <h2>Market figures</h2><p>Job-ad trends: <a href="https://github.com/hiring-lab/job_postings_tracker" target="_blank" rel="noopener">Indeed Hiring Lab</a> (CC BY 4.0). Unemployment, openings, hires and layoffs: Bureau of Labor Statistics through FRED. True rate: LISEP. Government pay: BLS Occupational Employment and Wage Statistics. Announced cuts: Challenger, Gray &amp; Christmas.</p>
   <p>${VOUCH}</p>
-  <h2>Privacy</h2><p>No account, no tracking. Saved searches, saved jobs and your runway figures stay in this browser.</p>
+  <h2>Privacy</h2><p>No account, no tracking. Saved searches, saved, hidden and applied jobs, and your runway figures stay in this browser.</p>
   <p><button type="button" class="ghost" data-forget>Forget everything saved on this device</button></p></div>`;
 
 function render(options = {}) {
@@ -988,9 +1084,11 @@ function render(options = {}) {
   if (options.focus) app.querySelector(options.focus)?.focus({ preventScroll: true });
 }
 
+/* a card as it is kept in the saved list */
+const entry = card => ({ url: card.url, print: card.print, title: card.title, company: card.company, place: placeText(card), money: payText(card), added: iso(new Date()) });
 /* one listener for every button and in-page link */
 document.addEventListener('click', event => {
-  const hit = event.target.closest('[data-tab],[data-set],[data-days],[data-more],[data-job],[data-example],[data-watch],[data-share],[data-state],[data-drop],[data-unsave],[data-go],[data-retry],[data-forget],[data-home],[data-saved],[data-newonly],[data-mode],[data-unskill],[data-addskill],[data-role],[data-broader],[data-reload],[data-pick]');
+  const hit = event.target.closest('[data-tab],[data-set],[data-days],[data-more],[data-job],[data-hide],[data-applied],[data-showhidden],[data-clear],[data-remind],[data-example],[data-watch],[data-share],[data-state],[data-drop],[data-unsave],[data-go],[data-retry],[data-forget],[data-home],[data-saved],[data-newonly],[data-mode],[data-unskill],[data-addskill],[data-role],[data-broader],[data-reload],[data-pick]');
   if (!hit || event.metaKey || event.ctrlKey || event.shiftKey) return;
   const d = hit.dataset;
   if (hit.tagName === 'A') event.preventDefault();
@@ -1018,14 +1116,40 @@ document.addEventListener('click', event => {
     go(change, { top: !!change.c || 'q' in change, focus: 'q' in change || change.c ? '.answer h1' : '[data-filter="l"]' });
   }
   else if (d.days !== undefined) go({ d: Number(d.days) }, { push: false, focus: `[data-days="${Number(d.days)}"]` });
+  else if (d.clear !== undefined) {
+    /* every filter off, the level typed in the title among them */
+    kept.noAgencies = kept.noApplied = false; keep(); onlyNew = false;
+    const typed = !state.k && S.parse(state.q).level;
+    if (state.d === 30 && !state.p && !state.c && state.l === (typed ? 'any' : '') && !state.r) render({ focus: '[data-days="30"]' });
+    else go({ d: 30, p: 0, x: 0, u: 0, r: 0, c: '', l: typed ? 'any' : '' }, { push: false, focus: '[data-days="30"]' });
+  } else if (d.showhidden !== undefined) { showHidden = !showHidden; render({ focus: '[data-showhidden]' }); }
+  else if (d.hide !== undefined) {
+    const card = onScreen.get(hit.closest('.job').dataset.key), ids = postings(card).flatMap(a => S.hideKeys(a));
+    const rest = kept.hidden.filter(id => !ids.includes(id));
+    kept.hidden = isHidden(card) ? rest : [...ids, ...rest].slice(0, 9000);
+    hiddenSet = null; keep(); render({ focus: '[data-showhidden]' });
+  } else if (d.applied !== undefined) {
+    const key = hit.closest('.job').dataset.key, card = onScreen.get(key), at = recordOf(card);
+    if (at < 0) kept.jobs.unshift({ ...entry(card), stage: 'Applied', marked: true });
+    else if (kept.jobs[at].stage === 'Saved') kept.jobs[at].stage = 'Applied';
+    else if (kept.jobs[at].marked) kept.jobs.splice(at, 1);          // made by this button: the tap takes it back
+    else kept.jobs[at].stage = 'Saved';                               // bookmarked first: it stays bookmarked
+    keep(); render({ focus: `.job[data-key="${CSS.escape(key)}"] [data-applied]` });
+  } else if (d.remind !== undefined) {
+    const search = d.remind === '' ? state : kept.searches[Number(d.remind)];
+    const url = new URL(address(complete(search)), location.href).href;
+    const file = URL.createObjectURL(new Blob([T.reminder({ title: label(search), url })], { type: 'text/calendar;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), { href: file, download: 'bearings-weekly.ics' });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(file), 10_000);
+  }
   else if (d.more !== undefined) { const first = shown; shown += 25; render({ job: first }); }
   else if (d.example !== undefined) { const w = document.getElementById('w').value; go({ ...FRESH, q: d.example, w, t: 'jobs' }, { top: true, focus: 'h1' }); }
   else if (d.state !== undefined) go({ w: d.state, t: 'jobs', c: '' }, { top: true, focus: 'h1' });
   else if (d.job !== undefined) {
-    const at = kept.jobs.findIndex(j => j.url === d.job), card = hit.closest('.job');
+    const card = onScreen.get(hit.closest('.job').dataset.key), at = recordOf(card);
     if (at >= 0) kept.jobs.splice(at, 1);
-    else kept.jobs.unshift({ url: d.job, title: card.querySelector('.title').textContent, company: card.querySelector('.who b').textContent, place: card.querySelector('.place').textContent,
-      money: card.querySelector('.money').classList.contains('none') ? '' : card.querySelector('.money').firstChild.textContent.trim(), stage: 'Saved', added: iso(new Date()) });
+    else kept.jobs.unshift({ ...entry(card), stage: 'Saved' });
     keep();
     hit.setAttribute('aria-pressed', String(at < 0));
     hit.setAttribute('aria-label', hit.getAttribute('aria-label').replace(/^(Add to|Remove from)/, at < 0 ? 'Remove from' : 'Add to'));
@@ -1062,8 +1186,9 @@ document.addEventListener('change', event => {
   if (t.dataset.filter === 'p') go(Number(t.value) ? { p: Number(t.value) } : { p: 0, x: 0 }, back);
   else if (t.dataset.filter === 'l') go({ l: t.value }, back);
   else if (['r', 'x', 'u'].includes(t.dataset.filter)) go({ [t.dataset.filter]: t.checked ? 1 : 0 }, back);
+  else if (['agencies', 'applied'].includes(t.dataset.filter)) { kept[t.dataset.filter === 'agencies' ? 'noAgencies' : 'noApplied'] = t.checked; keep(); render({ focus: back.focus }); }
   else if (t.dataset.sector !== undefined) { sectorChosen = t.value; render({ focus: '[data-sector]' }); }
-  else if (t.dataset.stage !== undefined) { kept.jobs[Number(t.dataset.stage)].stage = t.value; keep(); }
+  else if (t.dataset.stage !== undefined) { const job = kept.jobs[Number(t.dataset.stage)]; job.stage = t.value; delete job.marked; keep(); }
 });
 addEventListener('hashchange', () => render({ top: true, focus: 'h1' }));
 C.listen(document.body);

@@ -35,9 +35,14 @@ REMOTE_IN_US = rx(r"\bremote\b(?![\s-]*friendly)(?:(?!hybrid|on-?site|office|in-
 NOT_A_PLACE = rx(r"\b(remote|distributed|work from home|anywhere|hybrid|friendly|first|fully|travel|required|global(ly)?|worldwide|north america|americas?)\b")
 
 
+# words that look like a rank and are part of the job's name; market/search.js reads typed titles the same way
+JOB_WORDS = re.compile(r"\b(staff (accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)|lead gen(eration)?|"
+                       r"senior (living|care|center|services|housing)|head teller)\b")
+
+
 def level(title):
     """A rough seniority, as a position in LEVELS."""
-    t = title.lower()
+    t = JOB_WORDS.sub(" ", title.lower())
     if re.search(r"\b(intern|internship|co-?op)\b", t):
         return 0
     if re.search(r"\b(director|head of|vp|vice president|chief)\b", t):

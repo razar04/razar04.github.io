@@ -29,30 +29,51 @@ const fileName = w => w.replace(/&/g, '_n_');
 const hasFile = w => Object.hasOwn(meta.words, w);
 const bucketed = w => meta.buckets.includes(fileName(w.slice(0, 2)));
 
+/* Words that look like a rank and are part of the job's name: a staff attorney is not a senior attorney. */
+const JOB_WORDS = /\b(?:chief of staff|staff (?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)|lead gen(?:eration)?|senior (?:living|care|center|services|housing)|head teller)\b/g;
+const inJobWords = title => new Set((roles.norm(title).match(JOB_WORDS) || []).flatMap(part => part.split(' ')));
+/* Seniority written in front of a title says how senior, not which job: "Senior Manager, Treasury" is Treasury. */
+const LEAD_IN = /^(?:(?:senior(?!\s+(?:living|care|center|services|housing)\b)|sr\.?|junior|jr\.?|lead(?!\s+gen)|principal|staff(?!\s+(?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)\b)|associate|entry[- ]level|deputy|executive(?=\s+(?:director|vice)\b)|(?:senior\s+)?vice president(?:\s+of)?|[sea]?vp(?:\s+of)?|director(?:\s+of)?|head(?!\s+teller\b)(?:\s+of)?)(?=[\s,:\-\u2013])[\s,:\-\u2013]*)+/i;
+/* the title without the rank typed in front of it; the title as typed when that would leave no job */
+function coreTitle(typed) {
+  let rest = typed.replace(LEAD_IN, '').trim();
+  /* in "Senior Manager, X" the manager is the rank too, when what is left still says the job */
+  if (levelTyped(typed) === 'manager') {
+    const after = rest.replace(/^manager\b(?:\s+of\b|\s*[,:\-\u2013])\s*/i, ''), loose = rest.replace(/^manager\s+/i, '');
+    if (after !== rest && words(after).length) rest = after;
+    else if (loose !== rest && roles.clear(loose)) rest = loose;
+  }
+  return words(rest).length ? rest : typed;
+}
+
 /* What the typed title asks for.
    role: a known job role, matched by the reviewed title rules, plus any other words typed ("healthcare product manager").
-   words: every word typed must be in the title. */
+   words: every word typed must be in the title. level: the seniority typed, which sets the Level filter; core is the
+   title without it. */
 function parse(query) {
   const typed = String(query || '').trim();
-  const all = words(typed), level = levelTyped(typed);
-  const role = typed ? roles.clear(typed) : null;
+  const level = levelTyped(typed), core = level && level !== 'intern' ? coreTitle(typed) : typed;
+  const all = words(core);
+  const role = typed ? roles.clear(typed) || (core !== typed ? roles.clear(core) : null) : null;
   if (role && meta.roles[role.id]) {
     const own = new Set([role.name, ...role.titles].flatMap(words));
     const phrases = role.titles.map(t => roles.norm(t)).filter(t => roles.norm(typed).includes(t));
     const used = new Set(phrases.flatMap(t => words(t)));
     /* a role's own name ("Procurement & Buying") asks for the role, not for those words in every title */
-    const named = roles.norm(typed) === roles.norm(role.name);
+    const named = roles.norm(core) === roles.norm(role.name);
     const extra = named ? [] : all.filter(w => !(used.size ? used : own).has(w) && !SENIORITY.has(w));
-    return { kind: 'role', query: typed, role, name: role.name, extra, words: all, level, choices: [] };
+    return { kind: 'role', query: typed, core, role, name: role.name, extra, words: all, level, choices: [] };
   }
   /* "PM" could be three jobs: ask, rather than list every title with those letters */
-  const short = roles.norm(typed).trim();
-  const choices = typed ? roles.find(typed).filter(x => x.exact || (x.role.short || []).includes(short)).map(x => x.role).filter(r => meta.roles[r.id]).slice(0, 3) : [];
-  return { kind: 'words', query: typed, name: typed, words: all, extra: [], level, choices, ambiguous: choices.length > 1 && short.length <= 3 };
+  const short = roles.norm(core).trim();
+  const choices = typed ? roles.find(core).filter(x => x.exact || (x.role.short || []).includes(short)).map(x => x.role).filter(r => meta.roles[r.id]).slice(0, 3) : [];
+  return { kind: 'words', query: typed, core, name: typed, words: all, extra: [], level, choices, ambiguous: choices.length > 1 && short.length <= 3 };
 }
+/* the level the list is filtered to: one picked from the list, else the one typed, else all */
+const levelOf = (picked, parsed) => picked || (parsed && parsed.level) || 'any';
 /* the level filter that fits what was typed, or null. "Manager" alone is usually the job itself, not a level. */
 function levelTyped(typed) {
-  const t = roles.norm(typed).replace(/ chief of staff | staff (accountant|assistant|nurse) /g, ' ');
+  const t = roles.norm(typed).replace(JOB_WORDS, ' ');
   if (/ (intern|internship) /.test(t)) return 'intern';
   if (/ (director|head|vp|vice president) /.test(t)) return 'director';
   if (/ (senior|staff|principal|lead) /.test(t)) {
@@ -86,6 +107,19 @@ function plan(parsed, where) {
   return { files: [summary], need, dropped, partial: true };
 }
 
+/* a short code for a posting's link, the same as scripts/build_jobs.py writes */
+const stamp = url => { let h = 2166136261; for (let i = 0; i < url.length; i++) h = Math.imul(h ^ url.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+/* Which posting is which, for what is saved, applied to and hidden. Its link says. Before a skill search has read the
+   link, it has what the posting looks like (print) and, where another looks the same, its code. A short code alone can
+   belong to two unrelated postings, so it is only ever read together with the print. */
+const codeKey = (code, a) => `c:${code}:${a.print}`;
+const hideKeys = a => [...new Set([a.url, a.url && codeKey(stamp(a.url), a), a.code && codeKey(a.code, a), `p:${a.print}`].filter(Boolean))];
+const isHiddenAd = (keys, a) => (a.url ? keys.has(a.url) || keys.has(codeKey(stamp(a.url), a)) : keys.has(a.code ? codeKey(a.code, a) : `p:${a.print}`));
+const sameAd = (entry, a) => {
+  if (a.url && entry.url) return a.url === entry.url;
+  if (a.code) return !!entry.url && stamp(entry.url) === a.code && (entry.print ? entry.print === a.print : entry.title === a.title && entry.company === a.company);
+  return !!entry.print && entry.print === a.print;
+};
 const dayNumber = iso => Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5);
 const behind = () => Math.max(0, dayNumber(today) - dayNumber(meta.built));   // days since the files were built
 
@@ -101,7 +135,7 @@ function ads(files, need) {
         const have = words(r[0]);
         if (!need.every(w => have.includes(w))) continue;
       }
-      out.push({ title: r[0], company: file.c[r[1]], place: r[2], states: r[3] ? r[3].split(',') : [], remote: !!r[4], age: r[5] + late,
+      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], states: r[3] ? r[3].split(',') : [], remote: !!r[4], age: r[5] + late,
         url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE });
     }
   }
@@ -140,12 +174,12 @@ const wholeRole = parsed => !!parsed.role && roles.norm(parsed.query) === roles.
   && !parsed.role.titles.some(t => roles.norm(t) === roles.norm(parsed.role.name));
 function closeness(parsed) {
   if (wholeRole(parsed)) return () => 0;
-  const typed = spelled(parsed.query), whole = typed.includes(' chief of staff ');    // there the rank words are the job
+  const typed = spelled(parsed.query), job = inJobWords(typed);    // in "staff attorney" the rank word is the job
   const role = parsed.role ? [...words(parsed.role.name), ...parsed.extra] : [];
-  const ranks = RANKS.filter(([w, re]) => re.test(typed) && !(whole && w === 'staff') && !(w === 'manager' && (!parsed.role || role.includes(w))));
+  const ranks = RANKS.filter(([w, re]) => re.test(typed) && !job.has(w) && !(w === 'manager' && (!parsed.role || role.includes(w))));
   /* the words of the job itself, as typed; a short form such as "PM" stands for the role's name */
-  const short = parsed.role && (parsed.role.short || []).includes(typed.trim());
-  const own = short ? role : words(typed).filter(w => whole || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
+  const short = parsed.role && (parsed.role.short || []).includes(spelled(parsed.core || parsed.query).trim());
+  const own = short ? role : words(typed).filter(w => job.has(w) || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w)));
   return title => {
     const text = spelled(title), have = words(text);
     if (!own.every(w => have.includes(w))) return 2;
@@ -159,8 +193,28 @@ function counts(parsed, picked) {
   return title => close(title) <= most;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, company, withRemote}. pay: an ad passes when its range reaches
-   that figure, or with floor when the whole range starts there. */
+/* Staffing and recruiting firms post for other companies. Known by a word in the name, or by name. The list was made
+   from the employers in the ads, so it misses some: add to it as they turn up. */
+const AGENCY_WORDS = /\b(staffing|recruiting|recruitment|recruiters?|talent (solutions|search|partners)|executive search|search (group|partners)|personnel services)\b/i;
+const AGENCIES = new Set(['actalent', 'addison group', 'adecco', 'aerotek', 'akkodis', 'allegis global solutions', 'allegis group', 'apex systems', 'aquent',
+  'aston carter', 'beacon hill', 'better talent', 'blueprint hires', 'cinter career', 'collabera', 'creative circle', 'cybercoders', 'design hire', 'dexian',
+  'direct counsel', 'experis', 'experthiring', 'glocomms', 'harnham', 'harrison consulting solutions', 'hays', 'insight global', 'jobot', 'judge group',
+  'kelly services', 'kforce', 'kimmel & associates', 'lasalle network', 'manpower', 'manpowergroup', 'mastech digital', 'michael page', 'pagegroup', 'peopleready',
+  'phaidon international', 'randstad', 'randstad north america', 'randstad usa', 'robert half', 'russell tobin', 'selby jennings', 'signature consultants',
+  'stanley reid', 'system one', 'talentburst', 'talentpluto', 'teksystems', 'the judge group', 'vaco', 'vaco by highspring', 'volarify', 'yoh']);
+const plainName = name => String(name).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim().replace(/(?: (?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|us|usa))+$/, '');
+const agencies = new Map();
+function isAgency(company) {
+  let out = agencies.get(company);
+  if (out === undefined) {
+    const name = String(company).replace(/\([^)]*\)/g, ' ');          // "(Nursing Recruiting)" is a hospital's own team
+    agencies.set(company, out = AGENCIES.has(plainName(name)) || (AGENCY_WORDS.test(name) && !/campus recruit/i.test(name)));
+  }
+  return out;
+}
+
+/* filters: {where, days, pay, floor, unlisted, level, company, withRemote, noAgencies}. pay: an ad passes when its range
+   reaches that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
   const group = LEVEL_GROUPS.find(g => g.id === f.level) || LEVEL_GROUPS[0];
   return list.filter(a => {
@@ -169,6 +223,7 @@ function filter(list, f) {
     if (a.age > f.days) return false;
     if (group.levels ? !group.levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
     if (f.company && a.company !== f.company) return false;
+    if (f.noAgencies && isAgency(a.company)) return false;
     if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !top(a)))) return false;
     return true;
   });
@@ -180,7 +235,7 @@ function group(list) {
   for (const a of list) {
     const key = a.company.toLowerCase() + '|' + (a.normed ??= roles.norm(a.title));
     const card = cards.get(key);
-    if (!card) { cards.set(key, { ...a, key, others: [] }); continue; }
+    if (!card) { cards.set(key, { ...a, key, others: [], first: a }); continue; }
     card.others.push(a);
     card.states = [...new Set([...card.states, ...a.states])];
     card.remote = card.remote || a.remote;
@@ -202,6 +257,33 @@ const middle = (sorted, q) => {
   const at = (sorted.length - 1) * q, lo = Math.floor(at), hi = Math.ceil(at);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
 };
+/* A short list is not a dead end: the nearest other jobs follow it. In order: titles with the job's words that the rank
+   typed left out, the role's other titles, then neighbouring roles. filters is the list's own, so date, place, pay and
+   level still hold. Only when that still leaves too few, and the level came from the typed words (anyLevel), are other
+   levels added, each marked other.
+   own: every ad of the same search; neighbours: [{name, ads}] of related roles. Returns [{card, why}]. */
+const FEW = 10;
+function related(parsed, have, own, neighbours, filters, anyLevel, most = 30) {
+  const seen = new Set(have.map(c => c.key)), out = [], close = closeness(parsed), typed = words(parsed.core || parsed.query);
+  const shares = title => { const theirs = words(title); return typed.filter(w => theirs.includes(w)).length; };
+  const take = (ads, level, why, keep) => {
+    group(filter(ads, { ...filters, level }))
+      .filter(c => !seen.has(c.key) && (!keep || keep(c.title)))
+      .sort((a, b) => shares(b.title) - shares(a.title) || a.age - b.age)
+      .forEach(card => { seen.add(card.key); out.push({ card, why }); });
+  };
+  take(own, filters.level, 'Close title', t => close(t) <= 1);
+  take(own, filters.level, 'Same role');
+  for (const n of neighbours) take(n.ads, filters.level, n.name);
+  if (anyLevel && filters.level !== 'any' && have.length + out.length < FEW) {
+    const within = out.length;
+    take(own, 'any', 'Other level');
+    for (const n of neighbours) take(n.ads, 'any', `${n.name} · other level`);
+    for (const x of out.slice(within)) x.other = true;
+  }
+  return out.slice(0, most);
+}
+
 /* one figure per employer, so an employer posting forty copies counts once. Only ads that give both ends of a
    range: "from $90k" is not a salary. */
 function payStats(list) {
@@ -353,8 +435,10 @@ function skillAds(file, ids) {
     const company = file.c[r[1]];
     out.push({ title: r[0], company, states: r[2] ? r[2].split(',') : [], remote: !!r[3], age: r[4] + late, level: r[5], low: r[6], high: r[7],
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
-      /* the same from one day's files to the next, so a watched search knows what it has seen */
-      mark: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+      /* the same from one day's files to the next, so a watched search knows what it has seen. print is what a title
+         search gives the ad too; code is there when another posting has the same print, and tells them apart */
+      code: r[12] || '',
+      mark: `${company}|${r[0]}|${r[2]}|${day - r[4]}`, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
   });
   return out;
 }
@@ -377,18 +461,64 @@ function byRole(cards, list) {
   return [...by].map(([id, jobs]) => ({ id, jobs, pay: payStats(theirs.get(id) || []) }))
     .sort((a, b) => !a.id - !b.id || b.jobs - a.jobs || a.id.localeCompare(b.id));
 }
+/* a broad tag says nothing new beside a tool that is one kind of it: "Data visualization" beside Tableau */
+const COVERED_BY = {
+  'data-visualization': ['tableau', 'power-bi', 'looker', 'qlik', 'business-intelligence'],
+  'business-intelligence': ['tableau', 'power-bi', 'looker', 'qlik', 'data-visualization'],
+  crm: ['salesforce', 'hubspot'], erp: ['sap', 'netsuite', 'oracle'], 'data-warehousing': ['snowflake', 'redshift', 'bigquery'],
+  'project-management': ['pmp'], 'process-improvement': ['lean', 'six-sigma'], cicd: ['jenkins'], hris: ['workday', 'adp', 'ukg'], siem: ['splunk'],
+  javascript: ['typescript', 'react', 'angular', 'vue', 'nodejs'], java: ['spring'], csharp: ['dotnet'],
+};
 /* the other skills these jobs ask for, commonest first: each count is what adding it would leave */
 function paired(cards, ids, limit = 5) {
-  const mine = new Set(ids.map(id => NUMBER.get(id))), by = new Map();
+  const covered = Object.keys(COVERED_BY).filter(id => COVERED_BY[id].some(x => ids.includes(x)));
+  const mine = new Set([...ids, ...covered].map(id => NUMBER.get(id))), by = new Map();
   for (const c of cards) {
     for (const n of new Set([c, ...(c.others || [])].flatMap(a => a.skills))) if (!mine.has(n)) by.set(n, (by.get(n) || 0) + 1);
   }
   return [...by].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, limit).map(([n, jobs]) => ({ id: SKILLS[n].id, name: SKILLS[n].name, jobs }));
 }
 
-return { words, parse, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
-  chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, MOST };
+const hasJobWords = title => inJobWords(title).size > 0;
+
+return { stamp, hideKeys, isHiddenAd, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+  isAgency, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, MOST };
 };
+
+/* Things the page works out about someone's own figures and reminders. Nothing is sent anywhere. */
+window.pageTools = (() => {
+  /* "30,000", "$30000" and "30k" are one figure; anything else is left empty */
+  const readMoney = text => {
+    const hit = /^\$?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(k)?$/i.exec(String(text).trim());
+    return hit ? Number(hit[1].replace(/,/g, '')) * (hit[2] ? 1000 : 1) : '';
+  };
+  const commas = n => (n === '' || n == null ? '' : Number(n).toLocaleString('en-US'));
+  /* A weekly calendar reminder holding a search's address. The first is a week from now, at nine in the morning local
+     time. Text is escaped and long lines folded as the calendar format (RFC 5545) asks. */
+  const reminder = ({ title, url, now = new Date() }) => {
+    const two = n => String(n).padStart(2, '0');
+    const local = d => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}T090000`;
+    const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const text = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const fold = line => {
+      const out = [];
+      let part = '', size = 0;
+      for (const ch of line) {
+        const bytes = new TextEncoder().encode(ch).length;
+        if (size + bytes > 73) { out.push(part); part = ''; size = 0; }
+        part += ch; size += bytes;
+      }
+      return [...out, part].join('\r\n ');
+    };
+    const first = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+    let mark = 0;
+    for (const ch of url) mark = (Math.imul(mark, 31) + ch.charCodeAt(0)) >>> 0;
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bearings//Weekly search//EN', 'BEGIN:VEVENT', `UID:bearings-${mark.toString(36)}-${stamp}`, `DTSTAMP:${stamp}`,
+      `DTSTART:${local(first)}`, 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY', `SUMMARY:${text(`Check new jobs: ${title}`)}`,
+      `DESCRIPTION:${text(`Open your search to see what is new:\n${url}`)}`, `URL:${url}`, 'END:VEVENT', 'END:VCALENDAR', ''].map(fold).join('\r\n');
+  };
+  return { readMoney, commas, reminder };
+})();
 
 /* Figures read off a weekly series. Each is a mean of four weeks, which evens out single odd weeks. */
 window.marketMath = (() => {

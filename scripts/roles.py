@@ -5,6 +5,8 @@ from pathlib import Path
 
 DATA = json.loads((Path(__file__).resolve().parent.parent / "market" / "roles.json").read_text(encoding="utf-8"))
 ROLES, NEVER = DATA["roles"], DATA.get("notAny", [])
+# broad groups for titles in no role, first match first (see market/roles.json)
+FAMILIES = [(f["id"], re.compile(f["words"])) for f in DATA.get("families", [])]
 
 # one spelling per title: lower case, punctuation out, common short forms written in full
 SPELLED = [(re.compile(pattern), new) for pattern, new in (
@@ -78,12 +80,12 @@ BY = {r["id"]: (n, r) for n, r in enumerate(ROLES)}
 
 
 def primary(title, ids=None):
-    """The one role a title is counted under: the most specific wording, a general role only when nothing else fits.
-    "" for a title that belongs to none."""
+    """The one role a title is counted under: the most specific wording, a general role only when nothing else fits,
+    else the broad family its words put it in. "" for a title in neither."""
     ids = matches(title) if ids is None else ids
-    if not ids:
-        return ""
     text = norm(title)
+    if not ids:
+        return next((id for id, words in FAMILIES if words.search(text)), "")
 
     def score(id):
         place, role = BY[id]

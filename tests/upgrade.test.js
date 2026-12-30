@@ -1,0 +1,158 @@
+/* Seniority read out of a title, short lists filled with related jobs, broad skill tags, staffing firms, job families,
+   typed money and the weekly reminder. Employer names here are made up. */
+const test = require('node:test'), assert = require('node:assert'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { ROLES, createSearch, read, PYTHON } = require('./load');
+
+const META = { built: '2026-12-28', words: { marketing: 9000, treasury: 300 }, split: [], buckets: [],
+  roles: { 'business-operations': 1, 'product-manager': 1, 'product-analyst': 1, 'program-manager': 1, accountant: 1, 'chief-of-staff': 1 } };
+const S = createSearch(META);
+const row = (title, employer, level, age = 1) => [title, employer, 'Newark, NJ', 'nj', 0, age, `https://example.com/${encodeURIComponent(title + employer)}`, level, 0, 0, 0, ''];
+const ads = (...rows) => {
+  const c = [...new Set(rows.map(r => r[1]))];
+  return S.ads([{ c, r: rows.map(r => [r[0], c.indexOf(r[1]), ...r.slice(2)]) }], []);
+};
+
+test('the rank typed in front of a title sets the level, and the job is searched without it', () => {
+  const got = q => { const p = S.parse(q); return [p.level, p.core, p.role ? p.role.id : p.words.join(' ')]; };
+  assert.deepStrictEqual(got('Senior Manager, Business Operations'), ['manager', 'Business Operations', 'business-operations']);
+  assert.deepStrictEqual(got('Senior Manager Business Operations'), ['manager', 'Business Operations', 'business-operations']);
+  assert.deepStrictEqual(got('Sr. Product Analyst'), ['senior', 'Product Analyst', 'product-analyst']);
+  assert.deepStrictEqual(got('Director of Product'), ['director', 'Product', 'product-manager']);
+  assert.deepStrictEqual(got('VP Marketing'), ['director', 'Marketing', 'marketing']);
+  assert.deepStrictEqual(got('Senior Manager of Treasury'), ['manager', 'Treasury', 'treasury']);
+  assert.deepStrictEqual(got('Associate Director, Marketing'), ['director', 'Marketing', 'marketing']);
+  /* here the word is part of the job's name */
+  assert.deepStrictEqual(got('Chief of Staff'), [null, 'Chief of Staff', 'chief-of-staff']);
+  assert.deepStrictEqual(got('Staff Accountant'), [null, 'Staff Accountant', 'accountant']);
+  assert.deepStrictEqual(got('Product Manager'), [null, 'Product Manager', 'product-manager']);
+  assert.strictEqual(S.levelOf('', S.parse('Sr. Product Analyst')), 'senior');
+  assert.strictEqual(S.levelOf('any', S.parse('Sr. Product Analyst')), 'any', 'a level picked from the list wins');
+  assert.strictEqual(S.levelOf('', S.parse('Product Manager')), 'any');
+});
+
+test('a short list takes the nearest other jobs, each saying why, and keeps the other filters', () => {
+  const parsed = S.parse('Senior Manager, Business Operations');
+  const own = ads(row('Senior Manager, Business Operations', 'Acme', 4), row('Manager, Business Operations', 'Beta', 4),
+    row('Director, Business Operations', 'Gamma', 6), row('Business Operations Analyst', 'Delta', 2, 40));
+  const near = [{ name: 'Program Manager', ads: ads(row('Program Manager, Operations', 'Echo', 4), row('Senior Program Manager', 'Foxtrot', 3)) }];
+  const filters = { where: 'nj', days: 30, level: 'manager' };
+  const have = S.group(S.filter(own, filters)).filter(c => S.closeness(parsed)(c.title) === 0);
+  assert.deepStrictEqual(have.map(c => c.company), ['Acme']);
+  const out = S.related(parsed, have, own, near, filters, true);
+  /* the manager level holds first; other levels follow, marked apart, only because that leaves too few */
+  assert.deepStrictEqual(out.map(x => [x.card.company, x.why, !!x.other]), [['Beta', 'Close title', false], ['Echo', 'Program Manager', false],
+    ['Gamma', 'Other level', true], ['Foxtrot', 'Program Manager · other level', true]]);
+  const held = S.related(parsed, have, own, near, filters, false);
+  assert.deepStrictEqual(held.map(x => x.card.company), ['Beta', 'Echo'], 'a level picked from the list holds');
+  const many = [{ name: 'Program Manager', ads: ads(...Array.from({ length: 12 }, (_, i) => row(`Program Manager ${i}`, `Co ${i}`, 4)), row('Senior Program Manager', 'Foxtrot', 3)) }];
+  assert.ok(!S.related(parsed, have, own, many, filters, true).some(x => x.other), 'enough at the level: no other levels');
+});
+
+test('a broad tag is not suggested beside a tool that is one kind of it', () => {
+  const skill = id => ({ id, name: id, group: 'x', also: [], n: 9 });
+  const T = createSearch({ ...META, skills: ['sql', 'tableau', 'data-visualization', 'business-intelligence', 'python', 'crm', 'salesforce'].map(skill) });
+  const cards = [{ skills: [0, 1, 2, 3, 4, 5, 6], others: [] }];
+  assert.deepStrictEqual(T.paired(cards, ['sql', 'tableau'], 9).map(x => x.id), ['python', 'crm', 'salesforce']);
+  assert.deepStrictEqual(T.paired(cards, ['sql'], 9).map(x => x.id), ['tableau', 'data-visualization', 'business-intelligence', 'python', 'crm', 'salesforce']);
+  assert.ok(!T.paired(cards, ['salesforce'], 9).some(x => x.id === 'crm'));
+});
+
+test('a rank word that is part of the job stays with the job', () => {
+  const got = q => { const p = S.parse(q); return [p.level, p.core]; };
+  assert.deepStrictEqual(got('Staff Attorney'), [null, 'Staff Attorney']);
+  assert.deepStrictEqual(got('Senior Staff Accountant'), ['senior', 'Staff Accountant']);
+  assert.deepStrictEqual(got('Lead Generation Specialist'), [null, 'Lead Generation Specialist']);
+  assert.deepStrictEqual(got('Senior Living Advisor'), [null, 'Senior Living Advisor']);
+  assert.deepStrictEqual(got('Senior Staff Engineer'), ['senior', 'Engineer']);
+  const counted = (q, title) => S.counts(S.parse(q), true)(title);
+  assert.strictEqual(counted('Senior Staff Accountant', 'Staff Accountant II'), true);
+  assert.strictEqual(counted('Senior Staff Accountant', 'Senior Revenue Accountant'), false);
+  assert.strictEqual(counted('Staff Attorney', 'Associate Attorney'), false);
+});
+
+const python = (script, input) => JSON.parse(execFileSync(PYTHON, ['-B', '-X', 'utf8', '-c', `import json,sys; sys.path.insert(0, sys.argv[1]); ${script}`,
+  path.join(__dirname, '..', 'scripts')], { input: JSON.stringify(input), encoding: 'utf8' }));
+
+test('a skill ad is matched to its title ad, and postings that look alike carry a code from their link', () => {
+  const T = createSearch({ ...META, skills: [{ id: 'sql', name: 'SQL', group: 'x', also: [], n: 1 }] });
+  const title = T.ads([{ c: ['Acme'], r: [['Data Analyst', 0, 'New York, NY', 'ny', 0, 4, 'https://example.com/a', 2, 0, 0, 0, '']] }], [])[0];
+  const [plain, coded] = T.skillAds({ c: ['Acme'], r: [['Data Analyst', 0, 'ny', 0, 4, 2, 0, 0, 0, '', [0], 'data-analyst'],
+    ['Data Analyst', 0, 'ca', 0, 4, 2, 0, 0, 0, '', [0], 'data-analyst', 'abc']] }, ['sql']);
+  assert.deepStrictEqual([plain.print, plain.code, coded.code], [title.print, '', 'abc']);
+  const links = ['https://example.com/jobs/1', 'https://example.com/jobs/2', 'https://example.com/é-🙂?x=1'];
+  assert.deepStrictEqual(python('import build_jobs; print(json.dumps([build_jobs.stamp(u) for u in json.load(sys.stdin)]))', links), links.map(T.stamp));
+  /* two postings alike in employer, title, states and day: both rows carry a code; a third, alone, does not */
+  const rows = python(`import build_jobs, datetime, types
+ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', skills=(0,), url='https://example.com/' + n, place=p)
+       for n, s, p in json.load(sys.stdin)]
+files = {}; build_jobs.skill_files(ads, datetime.date(2026, 12, 28), {'Data Analyst': []}, files)
+print(json.dumps(next(v['r'] for k, v in files.items() if k.count('/') == 1)))`, [['1', 'ca', 'Santa Rosa'], ['2', 'ca', 'Remote'], ['3', 'ny', 'Albany']]);
+  assert.deepStrictEqual(rows.map(r => r.slice(12)), [[T.stamp('https://example.com/1')], [T.stamp('https://example.com/2')], []]);
+});
+
+test('two postings whose links give the same short code stay two postings', () => {
+  const [u, v] = ['https://example.com/jobs/919849', 'https://example.com/jobs/1050824'];
+  assert.strictEqual(S.stamp(u), S.stamp(v));
+  const one = { url: u, code: S.stamp(u), print: 'Acme|Ecommerce Developer|wa|10', title: 'Ecommerce Developer', company: 'Acme' };
+  const two = { url: v, code: S.stamp(v), print: 'Beta|Principal Engineer|co|12', title: 'Principal Engineer', company: 'Beta' };
+  const unread = a => ({ ...a, url: undefined });            // a skill search before it has read the link
+  const hidden = new Set(S.hideKeys(one));
+  assert.ok([one, unread(one)].every(a => S.isHiddenAd(hidden, a)));
+  assert.ok([two, unread(two)].every(a => !S.isHiddenAd(hidden, a)));
+  assert.ok(S.sameAd(one, one) && S.sameAd(one, unread(one)));
+  assert.ok(!S.sameAd(one, two) && !S.sameAd(one, unread(two)));
+  assert.ok(!S.sameAd({ ...one, print: undefined }, unread(two)));      // a record kept before prints were
+  /* hidden from a skill search before its link was read, and met again with it */
+  assert.ok(S.isHiddenAd(new Set(S.hideKeys(unread(one))), one));
+  assert.ok(!S.isHiddenAd(new Set(S.hideKeys(unread(one))), two));
+});
+
+test('a rank word that is part of the job does not set the level in the collector either', () => {
+  const titles = ['Staff Accountant', 'Junior Staff Accountant', 'Senior Staff Accountant', 'Staff Attorney', 'Lead Generation Specialist', 'Senior Living Advisor', 'Staff Software Engineer', 'Chief of Staff'];
+  assert.deepStrictEqual(python('import listings; print(json.dumps([listings.level(t) for t in json.load(sys.stdin)]))', titles), [2, 1, 3, 2, 2, 2, 5, 6]);
+});
+
+test('staffing and recruiting firms are known by a word in the name, or by name', () => {
+  for (const name of ['Acme Staffing', 'Acme Talent Solutions Partners', 'Acme Recruiting LLC', 'Acme Executive Search', 'Robert Half', 'Aerotek']) assert.strictEqual(S.isAgency(name), true, name);
+  for (const name of ['Acme', 'Acme Health Network (Nursing Recruiting)', 'Acme Campus Recruiting', 'Acme Employment Solutions', 'Hays Electrical Services', 'Acme Talent']) assert.strictEqual(S.isAgency(name), false, name);
+  const list = ads(row('Product Manager', 'Acme Staffing', 2), row('Product Manager', 'Beta', 2));
+  assert.deepStrictEqual(S.filter(list, { where: 'all', days: 30, level: 'any', noAgencies: true }).map(a => a.company), ['Beta']);
+});
+
+test('a title in no role is put in a family by its words, the same in the page and the build', () => {
+  const data = read('roles.json'), fields = Object.keys(read('data/outlook.json').sectors);
+  for (const f of data.families) {
+    const role = data.roles.find(r => r.id === f.id);
+    assert.ok(role || (f.name && fields.includes(f.field) && f.id.startsWith('f-')), f.id);
+    assert.ok(ROLES.by[f.id], `${f.id}: the page can name it`);
+  }
+  assert.ok(!ROLES.list.some(r => r.id.startsWith('f-')), 'a family is never what a title search finds');
+  const titles = [['Senior Analyst, Advanced Analytics', 'f-analytics'], ['Associate Director, Market Risk', 'risk-compliance'], ['Senior Analyst, Pricing', 'f-finance'],
+    ['Data Analyst', 'data-analyst'], ['Manager, Decision Science', 'data-scientist'], ['Wizard', ''], ['Data Entry Clerk', ''],
+    ['Contract Administrator', 'f-legal'], ['Benefits Administrator', 'f-people'], ['Data Center Technician', ''], ['Software Sales Specialist', 'f-sales']];
+  const script = 'import json,sys; sys.path.insert(0, sys.argv[1]); import roles; print(json.dumps([roles.primary(t) for t in json.load(sys.stdin)]))';
+  const out = JSON.parse(execFileSync(PYTHON, ['-B', '-c', script, path.join(__dirname, '..', 'scripts')], { input: JSON.stringify(titles.map(t => t[0])), encoding: 'utf8' }));
+  assert.deepStrictEqual(out, titles.map(t => t[1]));
+});
+
+test('typed money keeps its meaning with or without commas', () => {
+  const T = window.pageTools;
+  for (const [text, want] of [['30000', 30000], ['30,000', 30000], ['$30,000', 30000], ['30k', 30000], ['1.5k', 1500], ['0', 0], ['', ''], ['abc', ''], ['-5', '']]) assert.strictEqual(T.readMoney(text), want, text);
+  assert.strictEqual(T.commas(30000), '30,000');
+  assert.strictEqual(T.commas(''), '');
+});
+
+test('the weekly reminder is a calendar file holding the search’s address', () => {
+  const url = 'https://example.com/market/?q=product+manager&w=ny&d=7&p=120000&l=senior';
+  const out = window.pageTools.reminder({ title: 'Product Manager · NY, past 7 days', url, now: new Date(2026, 11, 30, 15, 0) });
+  const lines = out.split('\r\n');
+  assert.strictEqual(lines[0], 'BEGIN:VCALENDAR');
+  assert.strictEqual(lines.at(-2), 'END:VCALENDAR');
+  assert.ok(lines.every(l => Buffer.byteLength(l) <= 75), 'long lines are folded');
+  const whole = out.replace(/\r\n /g, '');
+  assert.ok(whole.includes('DTSTART:20270106T090000\r\n'), 'a week on, at nine');
+  assert.ok(whole.includes('RRULE:FREQ=WEEKLY\r\n'));
+  assert.ok(whole.includes(`URL:${url}\r\n`));
+  assert.ok(whole.includes('SUMMARY:Check new jobs: Product Manager · NY\\, past 7 days\r\n'), 'commas are escaped');
+});

@@ -71,18 +71,22 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .hints li small{float:right;color:var(--muted);font-size:12.5px}
 .hints li.none{cursor:default;color:var(--muted);background:none}
 .broader{margin:10px 0 0}
-.broader small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
 .broader .chip{text-align:left;padding:8px 14px}
-.pivot{margin-top:14px;min-width:0}
+.pivot{margin-top:8px;min-width:0}
 .pivot h2{font-size:15px}
 .pivot .chips{margin-top:8px;gap:6px}
-.pivot .fine{margin:6px 0 0}
+.pivot .fine{margin:2px 0 0}
 .pivot .chip{padding:0 12px}
 .chip b{margin-left:4px;font-variant-numeric:tabular-nums}
 .chip small{color:var(--muted);margin-left:4px}
 .chip.on small{color:inherit}
-.rest summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:14px;min-height:40px;display:flex;align-items:center}
-.rest .chips{margin-top:0}
+/* roles and paired skills swipe sideways, so the jobs stay near the top of a phone screen */
+.strip1,.strip2{overflow-x:auto;margin:6px -16px 0;padding:2px 16px 4px;gap:6px;scrollbar-width:thin}
+.strip1{display:flex}
+.strip2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-auto-columns:max-content}
+.strip1 .chip,.strip2 .chip{white-space:nowrap;flex:none;min-height:36px}
+.between{min-width:0}
+.between .pivot{margin:0}
 .job details li.fine{padding:8px 0;border-top:1px solid var(--line)}
 
 /* home */
@@ -113,7 +117,10 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .more{display:inline-block;margin-top:12px;font-weight:700;text-decoration:none;min-height:32px}
 .watch,.tracker,.jobs,.employers,.key{list-style:none;margin:12px 0 0;padding:0}
 .watch li,.tracker li{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
-.watch a,.tracker a{flex:1;min-width:0;padding:10px 0;text-decoration:none;color:var(--ink)}
+.watch li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px}
+.watch li .tool{justify-self:start;margin-bottom:8px;grid-row:2;grid-column:1}
+.watch li .drop{grid-row:1;grid-column:2}
+.watch a,.tracker a{flex:1;min-width:0;padding:10px 0 6px;text-decoration:none;color:var(--ink)}
 .watch a b,.tracker a b{display:block;font-size:15px}
 .watch a span,.tracker a span{display:block;font-size:13px;color:var(--muted)}
 .watch a span.hot,.hot{color:var(--good);font-weight:700}
@@ -124,40 +131,54 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 
 /* results */
 .results{display:block}
-.bar{padding:4px 0 8px}
-.answer{padding:8px 0 4px}
+.bar{padding:2px 0 4px}
+.answer{padding:4px 0 0}
+.bar .mode button{min-height:34px}
+.bar .picked .chip{min-height:32px}
+/* on a phone the Title and Skills switch sits in the header row, which gives the jobs that much more room */
+@media (min-width:360px) and (max-width:959px){
+  .bar .mode{position:absolute;top:max(15px,calc(env(safe-area-inset-top) + 5px));right:96px}
+  .bar .mode button{min-width:58px;padding:0 10px}
+}
+.bar .find input,.bar .find select,.bar .find .primary{height:46px;min-height:46px}
 .eyebrow{margin:0;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.answer h1{font-size:24px;font-weight:750;margin-top:2px;overflow-wrap:anywhere}
-.answer h1 .big{display:block;font-size:52px;font-weight:850;letter-spacing:-.03em;line-height:1.05;font-variant-numeric:tabular-nums}
-.sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+.answer h1{font-size:19px;font-weight:750;overflow-wrap:anywhere;min-width:0;flex:1}
+.answer h1 .big{font-size:28px;font-weight:850;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;margin-right:2px}
+.headrow{display:flex;gap:10px;align-items:flex-start}
+.sub{margin:4px 0 0;color:var(--muted);font-size:13.5px}
 .sub b{color:var(--ink)}
-.pulse{margin:12px 0 0}
-.pulse button{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:10px;padding:10px 12px;font-size:15px;line-height:1.45}
-.pulse.up button{border-left-color:var(--good)}
-.pulse.down button{border-left-color:var(--bad)}
-.pulse span{color:var(--accent);font-weight:700;white-space:nowrap}
-.pulse small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
-.paid{margin:10px 0 0;font-size:15px}
-.paid small{display:block;color:var(--muted);font-size:12.5px}
+.sub .link{font-size:13.5px;min-height:28px;padding:0}
+.active{background:var(--accent-soft);border-radius:6px;padding:1px 6px;color:var(--ink);font-weight:600}
+.proxy{border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:10px;padding:10px 12px;margin-top:12px}
+.proxy.up{border-left-color:var(--good)}
+.proxy.down{border-left-color:var(--bad)}
+.proxy .lead{margin:6px 0;font-size:16px}
+.proxy .fine{margin:0}
+.paid{margin:6px 0 0;font-size:14px}
+.paid small{color:var(--muted);font-size:12.5px;margin-left:4px}
 .paid.none{color:var(--muted);font-size:13px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;flex:none}
+.actions .ghost{min-height:32px;padding:0 10px;font-size:12.5px;white-space:nowrap}
 .skeleton{height:18px;border-radius:8px;background:var(--line);margin-top:12px;animation:pulse 1.2s ease-in-out infinite alternate}
 .skeleton.short{width:60%}
 @keyframes pulse{to{opacity:.4}}
 
-.tabs{position:sticky;top:0;z-index:10;display:flex;gap:2px;margin:14px -16px 0;padding:6px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
-.tabs a{flex:1;text-align:center;min-height:42px;display:grid;place-items:center;border-radius:10px;text-decoration:none;color:var(--muted);font-weight:700;font-size:14px;white-space:nowrap}
+.tabs{position:sticky;top:0;z-index:10;display:flex;gap:2px;margin:8px -16px 0;padding:4px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs a{flex:1;text-align:center;min-height:38px;display:grid;place-items:center;border-radius:10px;text-decoration:none;color:var(--muted);font-weight:700;font-size:14px;white-space:nowrap}
 .tabs a[aria-current]{background:var(--ink);color:var(--bg)}
 .tab{min-width:0}
 
-.filters{margin:12px 0 4px;display:grid;gap:10px}
+.filters{margin:6px 0 0;display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.filters .fine{margin:0}
+.filters .check{min-height:26px;font-size:13px;line-height:1.35;gap:8px}
+.filters .chip{min-height:34px}
 .seg{display:flex;background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:3px}
-.seg button{flex:1;min-width:0;min-height:40px;border:0;background:none;border-radius:9px;font-size:13px;font-weight:600;color:var(--ink2);white-space:nowrap;padding:0 2px}
+.seg button{flex:1;min-width:0;min-height:32px;border:0;background:none;border-radius:9px;font-size:13px;font-weight:600;color:var(--ink2);white-space:nowrap;padding:0 2px}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
 .picks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pick{display:block;min-width:0}
 .pick span{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:3px}
-.pick select{width:100%;height:44px;border:1px solid var(--line2);border-radius:10px;background:var(--card);padding:0 8px;font-size:15px}
+.pick select,.picks select{width:100%;min-width:0;height:38px;border:1px solid var(--line2);border-radius:10px;background:var(--card);padding:0 8px;font-size:15px}
 .check{display:flex;gap:10px;align-items:center;font-size:14px;min-height:32px}
 .check input{width:20px;height:20px;accent-color:var(--accent);flex:none}
 .filters .chip{justify-self:start}
@@ -165,10 +186,12 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .link{background:none;border:0;padding:4px 0;min-height:32px;color:var(--accent);font-weight:700;text-decoration:underline}
 .filters .chips{margin:0;align-items:center}
 
-.jobs{display:grid;gap:10px;margin-top:10px}
+.tally{margin:10px 0 0;font-size:13.5px;font-weight:700}
+.jobs{display:grid;gap:10px;margin-top:8px;grid-template-columns:minmax(0,1fr)}
 .group h2{font-size:14px;margin-top:6px;color:var(--ink2)}
 .group h2 span{color:var(--muted);font-weight:500}
-.also{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.also{display:flex;align-items:center;gap:6px;margin-top:10px;overflow-x:auto;padding-bottom:4px}
+.also>*{flex:none;white-space:nowrap}
 .also[hidden]{display:none}
 .also>span{font-size:13px;font-weight:600;color:var(--muted)}
 .also small{color:var(--muted)}
@@ -181,18 +204,22 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .new{font-style:normal;font-weight:800;font-size:11px;text-transform:uppercase;color:var(--good);background:var(--good-soft);border-radius:5px;padding:1px 5px}
 .title{font:700 17px/1.3 Archivo,system-ui,sans-serif;margin-top:2px;padding-right:2px}
 .place{font-size:14px;color:var(--muted)}
-.money{margin-top:4px;font-weight:700;font-size:15px;padding-right:44px}
+.money{margin-top:4px;font-weight:700;font-size:15px}
 .money.none{font-weight:400;font-size:13px;color:var(--muted)}
 .money small{font-weight:400;color:var(--muted);font-size:12px;margin-left:4px;white-space:nowrap}
-.star{position:absolute;right:4px;bottom:4px;width:44px;height:44px;background:none;border:0;display:grid;place-items:center;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.tags em{font-style:normal;font-size:11.5px;font-weight:700;border:1px solid var(--line2);border-radius:5px;padding:0 6px;color:var(--ink2)}
+.tags .agency{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+.tools{display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:0 4px 4px 14px;margin-top:-6px}
+.tool{background:none;border:1px solid var(--line2);border-radius:99px;min-height:36px;padding:0 12px;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.tool[aria-pressed=true]{background:var(--good-soft);border-color:var(--good);color:var(--good)}
+.star{width:44px;height:40px;background:none;border:0;display:grid;place-items:center;color:var(--muted)}
+.job.gone .open{opacity:.6}
+.hiddenrow{text-align:center;margin-top:12px}
 .star svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 .star[aria-pressed=true]{color:var(--accent)}
 .star[aria-pressed=true] svg{fill:currentColor}
 .job details{border-top:1px solid var(--line);font-size:14px}
-.job details+*{margin:0}
-.job:has(details) .star{bottom:auto;top:36px}
-.job:has(details) .money{padding-right:0}
-.job:has(details) .title{padding-right:40px}
 .job summary{padding:11px 14px;cursor:pointer;color:var(--accent);font-weight:600}
 .job details ul{list-style:none;margin:0;padding:0 14px 8px}
 .job details li a{display:block;padding:8px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
@@ -201,7 +228,7 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .empty{background:var(--card);border:1px dashed var(--line2);border-radius:14px;padding:18px 16px;margin-top:12px}
 
 .employers li+li{margin-top:2px}
-.employers button{width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 10px;background:none;border:0;padding:8px 0;text-align:left;min-height:44px}
+.employers button{cursor:pointer;width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 10px;background:none;border:0;padding:8px 0;text-align:left;min-height:44px}
 .employers .name{font-weight:650;overflow-wrap:anywhere}
 .employers .n{color:var(--muted);font-size:14px;white-space:nowrap}
 .employers i{grid-column:1/-1;display:block;height:6px;border-radius:0 4px 4px 0;background:var(--series-1)}

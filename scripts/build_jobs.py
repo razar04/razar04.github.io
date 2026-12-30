@@ -365,10 +365,21 @@ def index(ads, today, split=SPLIT, own=OWN):
     return files
 
 
+def stamp(url):
+    """A short code for a posting's link. market/search.js works out the same one."""
+    h, units = 2166136261, url.encode("utf-16-le")
+    for i in range(0, len(units), 2):
+        h = ((h ^ (units[i] | units[i + 1] << 8)) * 16777619) & 0xFFFFFFFF
+    return format(h, "x")
+
+
 def skill_files(ads, today, matched, files):
     """For each skill, one lean file of its ads, newest first: enough to count, filter and rank them. Their links and
     places are in files of a thousand, read only for the jobs on screen. Returns {skill number: how many ads}."""
     by_skill, primary, built = collections.defaultdict(list), {}, today.isoformat()
+    # links are read only for the jobs on screen, so a posting that would otherwise look like another carries its code
+    alike = lambda a: (a.company, a.title, ",".join(a.states), a.age)
+    looks = collections.Counter(alike(a) for a in ads)
     for i, ad in enumerate(ads):
         for number in ad.skills:
             by_skill[number].append(i)
@@ -380,7 +391,8 @@ def skill_files(ads, today, matched, files):
             if a.title not in primary:
                 primary[a.title] = roles.primary(a.title, matched[a.title])
             rows.append([a.title, employers.setdefault(a.company, len(employers)), ",".join(a.states), int(a.remote), a.age,
-                         a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]])
+                         a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]]
+                        + ([stamp(a.url)] if looks[alike(a)] > 1 else []))
         name = f"s/{skills.IDS[number]}"
         files[f"{name}.json"] = {"b": built, "c": list(employers), "r": rows}
         for n in range(0, len(ids), SHARD):

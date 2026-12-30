@@ -4,6 +4,8 @@
 window.createRoles = data => {
 'use strict';
 const list = (data && data.roles) || [], by = Object.fromEntries(list.map(r => [r.id, r])), never = (data && data.notAny) || [];
+/* families group the jobs of a skill search whose title is in no role: they have a name and a field, but no title search */
+for (const f of (data && data.families) || []) if (!by[f.id]) by[f.id] = { ...f, titles: [], pay: [] };
 
 /* one spelling per title: lower case, punctuation out, common short forms written in full */
 const SPELLED = [[/ and /g, ' & '], [/ fp & a(?= )/g, ' fp&a'], [/ l & d(?= )/g, ' l&d'], [/ biz ops(?= )/g, ' bizops'], [/ rev ops(?= )/g, ' revops'],

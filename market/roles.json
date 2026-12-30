@@ -1,6 +1,24 @@
 {
-"about": "Job roles and the titles that belong to them. titles: phrases that put a job title in the role. not: phrases that keep it out. short: what someone may type that is too vague to use on job titles. field: the closest of the 20 categories, used only for the market trend. pay: the closest government job titles (BLS codes in data/pay.json). generic: a broad role, ranked after a more exact one. frontLine: store, restaurant and driving ads are left out. notAny: phrases that keep a title out of every role. Read by market/roles.js and scripts/roles.py.",
+"about": "Job roles and the titles that belong to them. titles: phrases that put a job title in the role. not: phrases that keep it out. short: what someone may type that is too vague to use on job titles. field: the closest of the 20 categories, used only for the market trend. pay: the closest government job titles (BLS codes in data/pay.json). generic: a broad role, ranked after a more exact one. frontLine: store, restaurant and driving ads are left out. families: broad groups for jobs found by skill whose title is in no role; they do not change what a title search finds. notAny: phrases that keep a title out of every role. Read by market/roles.js and scripts/roles.py.",
 "notAny": ["co founder", "cofounder"],
+"families": [
+{"id": "data-scientist", "words": "decision scien|machine learning(?! engineer)"},
+{"id": "risk-compliance", "words": " (risk|audit|auditor|compliance|fraud|aml|sox|regulatory|financial crimes) "},
+{"id": "f-analytics", "name": "Analytics & insights", "field": "data", "words": " (analytics|insights|measurement|data(?! (entry|center|centre))|(?<!threat )intelligence|(?<!financial )reporting) "},
+{"id": "f-finance", "name": "Finance, pricing & investment", "field": "finance", "words": " (finance|financial|pricing|treasury|investment|investments|portfolio|valuation|trading|trader|quant|quantitative|banker|banking|credit|(?<!diversity )equity(?! (and )?inclusion)|economist|fx|efx|revenue|tax|wealth|lending|loan|commissions) "},
+{"id": "f-marketing", "name": "Marketing & media", "field": "marketing", "words": " (marketing|media|social|seo|brand|growth|audience|campaign|content|advertising|creative|crm|retention|ecommerce|e commerce) "},
+{"id": "f-consulting", "name": "Consulting & advisory", "field": "mgmt", "words": " (consultant|consulting|advisory|advisor) "},
+{"id": "f-engineering", "name": "Engineering & architecture", "field": "software", "words": " (engineer|engineering|developer|architect|programmer|technical|technology(?! sales)|database|software(?! sales)|(systems|system|network|database) administrator) "},
+{"id": "f-product", "name": "Product", "field": "pm", "words": " (product|monetization) "},
+{"id": "f-people", "name": "People & HR", "field": "hr", "words": " (hr|people|talent|workforce|recruiting|compensation|benefits|payroll) "},
+{"id": "f-legal", "name": "Legal & contracts", "field": "legal", "words": " (legal|counsel|attorney|contract|contracts|paralegal) "},
+{"id": "f-sales", "name": "Sales & client service", "field": "sales", "words": " (sales|client|account|customer|partner|partnership|partnerships|member|commercial|engagement|territory|representative|deal desk) "},
+{"id": "f-fundraising", "name": "Fundraising & community", "field": "mgmt", "words": " (gift|gifts|alumni|advancement|donor|philanthropy|giving|fundraising|membership) "},
+{"id": "f-research", "name": "Research & science", "field": "science", "words": " (research|researcher|scientist|science) "},
+{"id": "f-strategy", "name": "Strategy, operations & projects", "field": "mgmt", "words": " (strategy|strategist|strategic|operations|operational|program|project|transformation|excellence|planning|delivery|process|improvement) "},
+{"id": "supply-chain", "words": " (sourcing|inventory|logistics|fulfillment|fleet|warehouse) "},
+{"id": "business-analyst", "words": " (systems|system|it analyst) "}
+],
 "roles": [
 {"id": "product-manager", "name": "Product Manager", "field": "pm", "pay": ["11-2021", "13-1082"], "short": ["pm", "product"], "related": ["product-analyst", "product-marketing", "program-manager", "ux-design"],
  "titles": ["product manager", "product management", "product owner", "manager product", "product lead", "product director", "director product", "director of product", "head of product", "vp product", "vp of product", "product strategy manager", "manager product strategy", "product strategy lead", "product strategy director", "head of product strategy", "vp product strategy"],
