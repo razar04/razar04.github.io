@@ -39,11 +39,11 @@ test('the rarest skill’s file is read, and only ads with every skill are kept'
   const list = S.skillAds(FILE, ['tableau', 'sql']);
   assert.deepStrictEqual(list.map(a => a.title), ['Data Analyst', 'Business Analyst', 'Analyst, Growth', 'Data Analyst']);
   assert.deepStrictEqual([list[0].company, list[0].states, list[0].age, list[0].low, list[0].role], ['Acme', ['ny'], 1, 100000, 'data-analyst']);
-  assert.strictEqual(new Set(list.map(a => a.mark)).size, list.length, 'each ad has a mark of its own');
-  /* a day later the same ad is a day older and keeps its mark */
+  assert.strictEqual(new Set(list.map(a => a.print)).size, list.length, 'each ad has a print of its own');
+  /* a day later the same ad is a day older and keeps its print */
   const later = createSearch(META, '2026-12-29').skillAds(FILE, ['tableau', 'sql']);
   assert.strictEqual(later[0].age, 2);
-  assert.strictEqual(later[0].mark, list[0].mark);
+  assert.strictEqual(later[0].print, list[0].print);
 });
 
 test('links and places come from the files of a thousand, here of two', () => {

@@ -254,6 +254,22 @@ function spread(cards) {
   }).sort((a, b) => a.card.age - b.card.age || a.round - b.round || a.i - b.i).map(x => x.card);
 }
 
+/* 'pay': highest first by the middle of the listed range (or the one end given), ads with no pay listed last.
+   'new': newest first, no employer filling a screen. */
+const payOf = a => (a.low && a.high ? (a.low + a.high) / 2 : a.low || a.high);
+const arrange = (cards, by) => (by === 'pay' ? [...cards].sort((a, b) => payOf(b) - payOf(a) || b.high - a.high || a.age - b.age) : spread(cards));
+/* "New" goes by posting date, the same rule as "in the last 7 days": posted on the day of the last look or after it.
+   since: that day, or nothing when there was no earlier look. */
+const postedSince = since => { const days = since ? dayNumber(today) - dayNumber(since) : -1; return a => a.age <= days; };
+
+/* How the ad says the work is done. "Remote" is the collector's flag. "Hybrid" is only in titles, where the word often
+   means something else ("Hybrid Cloud", "Hybrid Account Manager"), so it counts only where it is plainly about where.
+   An ad can carry the flag and say hybrid in its title: then both are said, for the reader to check. */
+const HYBRID = /(?:\(|\bremote\s*(?:or\b|\/|&)\s*)\s*hybrid\b|\bhybrid\b(?=\s*(?:$|[)\]|,:;\/(\[]|-|\u2013|\u2014|(?:in|or|remote|role|position|work|schedule|model|on-?site)\b))/i;
+const HYBRID_PLACE = /[-\u2013\u2014|,]\s*(?:Hybrid|HYBRID)\s+[A-Z][a-z]+(?:\s[A-Z][a-z]+)?,\s*[A-Z]{2}\b/;      // "- Hybrid Columbus, OH"
+const NOT_WHERE = /\bhybrid[\s\/-]+(?:cloud|electric|multi)/i;
+const workMode = a => ((HYBRID.test(a.title) || HYBRID_PLACE.test(a.title)) && !NOT_WHERE.test(a.title) ? (a.remote ? 'Remote or hybrid' : 'Hybrid') : a.remote ? 'Remote' : '');
+
 const middle = (sorted, q) => {
   const at = (sorted.length - 1) * q, lo = Math.floor(at), hi = Math.ceil(at);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
@@ -436,10 +452,9 @@ function skillAds(file, ids) {
     const company = file.c[r[1]];
     out.push({ title: r[0], company, states: r[2] ? r[2].split(',') : [], remote: !!r[3], age: r[4] + late, level: r[5], low: r[6], high: r[7],
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
-      /* the same from one day's files to the next, so a watched search knows what it has seen. print is what a title
-         search gives the ad too; code is there when another posting has the same print, and tells them apart */
-      code: r[12] || '',
-      mark: `${company}|${r[0]}|${r[2]}|${day - r[4]}`, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+      /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
+         saving hold; code is there when another posting has the same print, and tells them apart */
+      code: r[12] || '', print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
   });
   return out;
 }
@@ -482,6 +497,16 @@ function skillOrder(cards, ids, core) {
   return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: core.has(card.role) || names(card.title) ? 0 : 1 }))
     .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
 }
+/* The skills a card names in a skill search: those searched for, then up to two more that this ad asks for, the ones
+   most of the results also ask for first. Four at most. A broad tag is left out beside a tool that is one kind of it.
+   often: skillTally of the results. */
+const skillTally = cards => { const by = new Map(); for (const c of cards) for (const n of c.skills) by.set(n, (by.get(n) || 0) + 1); return by; };
+function preview(card, ids, often) {
+  const has = new Set([...ids, ...card.skills.map(n => SKILLS[n].id)]);
+  const more = card.skills.filter(n => !ids.includes(SKILLS[n].id) && !(COVERED_BY[SKILLS[n].id] || []).some(x => has.has(x)))
+    .sort((a, b) => (often.get(b) || 0) - (often.get(a) || 0) || a - b).slice(0, 2);
+  return [...ids, ...more.map(n => SKILLS[n].id)].slice(0, 4).map(id => ({ name: skillName(id), searched: ids.includes(id) }));
+}
 /* the other skills these jobs ask for, commonest first: each count is what adding it would leave */
 function paired(cards, ids, limit = 5) {
   const covered = Object.keys(COVERED_BY).filter(id => COVERED_BY[id].some(x => ids.includes(x)));
@@ -495,7 +520,7 @@ function paired(cards, ids, limit = 5) {
 const hasJobWords = title => inJobWords(title).size > 0;
 
 return { stamp, hideKeys, isHiddenAd, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
-  isAgency, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, MOST };
+  isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, MOST };
 };
 
 /* Things the page works out about someone's own figures and reminders. Nothing is sent anywhere. */

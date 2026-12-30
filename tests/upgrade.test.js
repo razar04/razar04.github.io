@@ -186,6 +186,43 @@ test('a skill search puts its biggest role groups and titles naming a skill firs
   assert.deepStrictEqual(order([card('Office Lead', 0), card('Engineer (TS/SCI)', 1), card('Go-to-Market Lead', 1)], ['typescript', 'go']), ['Office Lead', 'Engineer (TS/SCI)', 'Go-to-Market Lead']);
 });
 
+test('highest pay goes by the middle of the range with unpriced ads last, and newest goes by date', () => {
+  const card = (name, age, low, high) => ({ company: name, age, low, high });
+  const list = [card('none', 0, 0, 0), card('low', 1, 90000, 110000), card('wide', 2, 100000, 200000), card('top', 3, 160000, 180000), card('from', 4, 120000, 0)];
+  assert.deepStrictEqual(S.arrange(list, 'pay').map(c => c.company), ['top', 'wide', 'from', 'low', 'none']);
+  assert.deepStrictEqual(S.arrange([...list].reverse(), 'new').map(c => c.age), [0, 1, 2, 3, 4]);
+});
+
+test('jobs new since a week ago are the jobs of the last 7 days', () => {
+  const list = ads(...[0, 1, 6, 7, 8, 20].map((age, i) => row(`Product Manager ${i}`, `Co ${i}`, 2, age)));
+  const since = '2026-12-21';                                   // seven days before the day the files were built
+  assert.deepStrictEqual(list.filter(S.postedSince(since)).map(a => a.age), S.filter(list, { where: 'all', days: 7, level: 'any' }).map(a => a.age));
+  assert.deepStrictEqual(list.filter(S.postedSince(since)).map(a => a.age), [0, 1, 6, 7]);
+  assert.deepStrictEqual(list.filter(S.postedSince(META.built)).map(a => a.age), [0], 'the day of the last look counts');
+  assert.deepStrictEqual(list.filter(S.postedSince(undefined)), [], 'a search never looked at before has nothing new');
+});
+
+test('a title says hybrid only where the word is plainly about where the work is done', () => {
+  const way = (title, remote = false) => S.workMode({ title, remote });
+  for (const title of ['Project Architect (Hybrid)', 'Senior Underwriter - Hybrid', 'Senior Underwriter - Hybrid in Hunt Valley, MD', 'Business Analyst - Hybrid Columbus, OH',
+    'Claims Examiner (Remote or Hybrid)', 'Engineer III (Hybrid, Sunnyvale)', 'Auto Claims Adjuster Hybrid - Plano']) assert.strictEqual(way(title), 'Hybrid', title);
+  for (const title of ['Hybrid Cloud Engineer', 'Platform Lead (Hybrid Cloud)', 'Pharmaceutical Hybrid Account Manager', 'Product Manager, Cloud & Hybrid Offerings', 'Hybrid Multi-Cloud Architect',
+    'Hybrid Electric Vehicle Engineer']) assert.strictEqual(way(title), '', title);
+  assert.strictEqual(way('Product Manager', true), 'Remote');
+  assert.strictEqual(way('Product Manager - Hybrid', true), 'Remote or hybrid', 'the flag and the title disagree: both are said');
+});
+
+test('a skill card names the searched skills first, then up to two more, four at most', () => {
+  const skill = id => ({ id, name: id, group: 'x', also: [], n: 9 });
+  const T = createSearch({ ...META, skills: ['sql', 'tableau', 'data-visualization', 'python', 'excel', 'r'].map(skill) });
+  const cards = [{ skills: [0, 1, 2, 3, 4, 5] }, { skills: [0, 4] }, { skills: [0, 4] }, { skills: [0, 3] }];
+  const often = T.skillTally(cards), names = (card, ids) => T.preview(card, ids, often).map(x => x.name);
+  assert.deepStrictEqual(names(cards[0], ['sql', 'tableau']), ['sql', 'tableau', 'excel', 'python'], 'commonest among the results first, no broad tag beside its tool');
+  assert.deepStrictEqual(names(cards[1], ['sql']), ['sql', 'excel']);
+  assert.deepStrictEqual(names(cards[0], ['sql', 'tableau', 'python', 'r']), ['sql', 'tableau', 'python', 'r']);
+  assert.deepStrictEqual(T.preview(cards[1], ['sql'], often).map(x => x.searched), [true, false]);
+});
+
 /* The publish step runs the tests on the files it is about to publish: if a failed rebuild brought back older files,
    this stops the publish and leaves the site as it is. */
 const built = require('node:path').join(__dirname, '..', 'market', 'data', 'jobs', 'meta.json');
