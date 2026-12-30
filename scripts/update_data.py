@@ -2,27 +2,28 @@
 """Builds the data for the job market dashboard:
 
   market/data/market.json    the home page and the current dashboard
-  market/data/app.json       the new dashboard page, with recent roles in market/data/listings/
+  market/data/outlook.json   the market figures behind the job search page
 
 Sources (all public, no keys needed):
   FRED            US openings, hires, layoffs, quits, unemployment, jobless claims
   Indeed Hiring Lab  job postings index by field, state and metro; wages; remote; AI share
+  LISEP            True Rate of Unemployment, from their spreadsheet
   Company career boards (Greenhouse, Ashby, Lever)  open roles today
   market/data/challenger.json  announced job cuts, typed in from the monthly report
   market/data/reports.json     true unemployment and applications per hire, typed in from published reports
 
 Run: python3 scripts/update_data.py
-Every check in validate() and app_data.validate() must pass or nothing is written.
+Every check in validate() and outlook.validate() must pass or nothing is written.
 """
 import collections, csv, datetime as dt, io, json, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import app_data
+import outlook
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "market" / "data" / "market.json"
-AGENT = "job-market-dashboard/1.0 (+https://razar04.github.io/market/)"
+AGENT = "job-market-dashboard/1.0"
 LAB = "https://raw.githubusercontent.com/hiring-lab/"
 TODAY = dt.datetime.now(dt.timezone.utc)
 
@@ -31,7 +32,9 @@ def fetch(url, tries=5):
     """Open a URL. If the server is busy, wait a bit longer each time and try again."""
     for i in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=90)
+            # FRED leaves a request without an Accept header hanging
+            headers = {"User-Agent": AGENT, "Accept": "text/csv,application/json,text/html,*/*"}
+            return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=90)
         except Exception as e:
             if i == tries - 1 or getattr(e, "code", 0) == 404:
                 raise
@@ -59,6 +62,8 @@ FRED = {
     "layoffs": "JTSLDL", "unemployment": "UNRATE", "unemployed": "UNEMPLOY", "claims": "ICSA",
     "weeks_out": "UEMPMED", "long_term_share": "LNS13025703", "payrolls": "PAYEMS",
     "underemployment": "U6RATE", "degree_unemployment": "LNS14027662",
+    "weeks_under5": "UEMPLT5", "weeks_5_14": "UEMP5TO14", "weeks_15_26": "UEMP15T26", "weeks_27_up": "UEMP27OV",
+    "professional_unemployment": "LNU04032215",
 }
 
 
@@ -156,7 +161,7 @@ def postings(raw):
     """Returns the figures for market.json, and fills `raw` with the full daily series behind the new page."""
     total, new = collections.defaultdict(list), collections.defaultdict(list)
     for r in lab("job_postings_tracker", "US/job_postings_by_sector_US.csv"):
-        if r["display_name"] not in CORPORATE:
+        if r["display_name"] not in CORPORATE and r["display_name"] not in [name for _, name, _ in outlook.SECTORS]:
             continue
         target = total if r["variable"] == "total postings" else new
         target[r["display_name"]].append((r["date"], float(r["indeed_job_postings_index"])))
@@ -177,6 +182,8 @@ def postings(raw):
     fields = []
     for name, pts in total.items():
         pts.sort(); new[name].sort()
+        if name not in CORPORATE:
+            continue
         now = pts[-1][1]
         by_day = dict(pts)
         fields.append({
@@ -352,7 +359,7 @@ def validate(d, services):
 
 
 def main():
-    raw = {}  # downloaded detail that only the new page's files need
+    raw = {}  # downloaded detail that only the search page's file needs
     data = {
         "built": TODAY.strftime("%Y-%m-%dT%H:%MZ"),
         "fred": {k: fred(s) for k, s in FRED.items()},
@@ -363,17 +370,22 @@ def main():
         "challenger": json.loads((ROOT / "market/data/challenger.json").read_text(encoding="utf-8")),
     }
     data["checks"] = validate(data, raw["services"])
-    app, roles = app_data.build(data, raw, TODAY.date())
-    checks = data["checks"] + app_data.validate(app, roles, data)
+    try:
+        tru = outlook.lisep(fetch)
+    except Exception as e:      # the typed figure in reports.json is shown instead
+        print(f"LISEP history not read: {e}", file=sys.stderr)
+        tru = None
+    page = outlook.build(data, raw, tru)
+    checks = data["checks"] + outlook.validate(page)
     for c in checks:
         print("PASS" if c["ok"] else "FAIL", c["name"], c["detail"])
     if not all(c["ok"] for c in checks):
         sys.exit("A check failed, so the dashboard keeps its last good data.")
-    app["checks"] = [c["name"] for c in checks]
-    OUT.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    listed = app_data.write(OUT.parent, app, roles)
-    print(f"wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB)")
-    print(f"wrote {OUT.parent / 'app.json'} ({(OUT.parent / 'app.json').stat().st_size / 1024:.0f} KB) and {len(roles)} listings files ({listed / 1024:.0f} KB)")
+    compact = lambda x: json.dumps(x, separators=(",", ":"), ensure_ascii=False)
+    OUT.write_text(compact(data), encoding="utf-8")
+    (OUT.parent / "outlook.json").write_text(compact(page), encoding="utf-8")
+    for name in ("market.json", "outlook.json"):
+        print(f"wrote {OUT.parent / name} ({(OUT.parent / name).stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

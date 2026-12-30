@@ -1,0 +1,385 @@
+"""Builds the job search behind the page: every US office job ad of the last 30 days from an open dataset of
+company hiring sites, cut into small files by the words in the title, so a browser fetches only what a search needs.
+
+    python scripts/build_jobs.py               # download, then write market/data/jobs/
+    python scripts/build_jobs.py --cache DIR   # keep the download in DIR and reuse it
+    python scripts/build_jobs.py --source FILE # read a Parquet file already here, and download nothing
+
+The dataset is one Parquet file of about 5 GB, mostly ad text. The columns used here are fetched by byte range.
+The text is read only to find a stated pay range in ads whose pay fields are empty; none of it is kept.
+Needs: pip install duckdb.
+
+What is written, under market/data/jobs/:
+  meta.json            counts, and which words have a file of their own
+  suggest.json         common titles, to complete what someone types
+  r/<role>.json        the ads of a job role (market/roles.json)
+  w/<word>.json        the ads whose title has this word
+  w/<word>/...         for the very common words: one file per state, one for remote, a summary of all of them, and
+                       at_<n>.json with every ad of the n-th employer the summary lists
+  w/<a>/and_<b>.json   the ads with two very common words, so "sales manager" is complete too
+  w/_/<ab>.json        the ads for all rarer words starting "ab"
+
+A file of ads is {"c": [employer, ...], "r": [row, ...]}, newest first, a row being
+[title, employer number, place, "ny,nj", remote 0/1, days old, link, level, pay low, pay high, pay source, pay unit].
+Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields and 2 for its text; unit is "h" when
+the ad gave it by the hour. Level is a position in listings.LEVELS.
+
+Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
+"""
+import argparse, collections, datetime as dt, itertools, json, re, shutil, sys, tempfile, time, zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import listings
+import parquet_columns
+import pay_text
+import places
+import roles
+import words
+
+URL = "https://storage.stapply.ai/jobs/v1/all.parquet"
+OUT = Path(__file__).resolve().parent.parent / "market" / "data" / "jobs"
+COLUMNS = ("ats_type", "title", "company", "location", "locations", "country_iso", "is_remote", "url", "posted_at", "is_stale",
+           "salary_min", "salary_max", "salary_currency", "salary_period", "description")
+DAYS = 30
+SPLIT = 30_000      # a word on more ads than this is cut by state
+OWN = 150           # a word on fewer ads than this shares a file with others starting the same way
+SKIP_SOURCES = {"builtin"}            # a job board, not an employer's own hiring system
+FLOOR = 150_000                       # fewer ads than this means something is wrong with the download
+STALE = 3                             # days without a single new ad, and the dataset is not being updated
+EMPLOYERS = 15                        # how many of a very common word's employers the page lists and can open
+
+# Office and professional work: a title needs one of these words, and none of the words below. Written for
+# DuckDB's RE2 and for Python alike.
+OFFICE = (r"\b(manager|mgr|analyst|engineer|director|lead|specialist|coordinator|consultant|architect|scientist|developer|designer|planner|"
+          r"recruiter|accountant|controller|counsel|attorney|paralegal|executive|officer|president|vp|svp|evp|avp|strategist|writer|editor|"
+          r"partner|administrator|auditor|underwriter|actuary|marketer|generalist|buyer|researcher|statistician|producer|advisor|adviser|"
+          r"representative|owner|head|chief|supervisor|principal|intern|internship|programmer|bookkeeper|economist|trader|banker|sourcer|"
+          r"trainer|assistant|operations|strategy|analytics|marketing|finance|receptionist|dispatcher|estimator|superintendent|inspector|"
+          r"surveyor|adjuster|examiner|appraiser|negotiator|liaison|secretary|investigator|expert|agent|clerk|administration|compliance|"
+          r"accounting|engineering|management|communications|recruiting|procurement|sales|product|program|project)s?\b")
+NOT_OFFICE = (r"\b(store|shift|cashier|crew|barista|team member|teammate|stocker|stocking|stock associate|merchandiser|merchandising|restaurant|"
+              r"server|bartender|cook|chef|dishwasher|busser|host|hostess|kitchen|culinary|food|deli|bakery|baker|grocery|produce|meat|"
+              r"assistant manager|assistant (?:service|sales|store|general|shop) manager|manager in training|sales floor|sales associate|retail|key ?holder|seasonal|part[- ]?time|driver|courier|cdl|picker|packer|"
+              r"loader|forklift|warehouse associate|warehouse worker|warehouse clerk|material handler|janitor|janitorial|custodian|custodial|"
+              r"housekeeper|housekeeping|laundry|guard|security officer|caregiver|care ?giver|home health|aide|attendant|porter|valet|teacher|"
+              r"tutor|paraprofessional|substitute|coach|rn|lpn|lvn|cna|nurse|nursing|physician|surgeon|surgical|dentist|dental|hygienist|"
+              r"therapist|medical assistant|phlebotomist|phlebotomy|sonographer|radiologic|radiology|technologist|pharmacist|pharmacy|"
+              r"veterinarian|veterinary|emt|paramedic|behavior|clinician|psychologist|psychiatrist|counselor|social worker|hospice|patient|"
+              r"mechanic|electrician|plumber|carpenter|welder|painter|installer|hvac|technician|operator|assembler|laborer|journeyman|"
+              r"lineman|roofer|landscaper|landscaping|cleaner|faculty|professor|adjunct|lecturer|postdoc|postdoctoral|deputy sheriff|police|"
+              r"firefighter|correctional|teller|no experience|vacation planner|travel agent|entrepreneurial|be your own boss|commission only)s?\b")
+OFFICE_RX, NOT_OFFICE_RX = re.compile(OFFICE, re.I), re.compile(NOT_OFFICE, re.I)
+# a store or restaurant manager posted with the store's number or street address
+NUMBERED_STORE = re.compile(r"\bgeneral manager\b.*\d|\bmanager\b.*\b\d{5}\b", re.I)
+
+
+def office(title):
+    return bool(OFFICE_RX.search(title)) and not NOT_OFFICE_RX.search(title) and not NUMBERED_STORE.search(title)
+
+
+def tidy(title):
+    """A title as a person would read it: no requisition numbers or stray punctuation, no shouting."""
+    # a dash or apostrophe that was mangled on the way arrives as U+FFFD
+    t = re.sub(r"(?<=[A-Za-z])\ufffd(?=(?:s|t|re|ve|ll|d)\b)", "'", title)
+    t = " ".join(t.replace("\ufffd", "-").split())
+    t = re.sub(r"^\s*[\(\[](?:USA?|U\.S\.A?\.?)[\)\]]\s*[\-:|]?\s*", "", t)      # a country tag some hiring systems put first
+    t = re.sub(r"\s*[\(\[]?\b(?:req(?:uisition)?|job)\s*(?:id|no\.?|number|#)?\s*[:#\-]?\s*[A-Z]{0,4}[\-_]?\d{3,}[\)\]]?", "", t, flags=re.I)
+    t = re.sub(r"\s*[\-\u2013\u2014|#:(\[]*\s*\b(?:JR|REQ|R)?[\-_]?\d{4,}[\)\]]?\s*$", "", t, flags=re.I)
+    t = t.strip(" -\u2013\u2014|*\u2022:,/#")
+    if t == t.upper() and len(t) > 6:
+        t = " ".join(w if len(w) <= 3 or re.search(r"\d|&", w) else w.capitalize() for w in t.split())
+    return t
+
+
+def yearly(low, high, currency, period):
+    """The pay as (low, high, unit), each end a year's figure and 0 when not given. None when it cannot be trusted."""
+    period = (period or "").upper()
+    times = pay_text.PER_YEAR.get(period)
+    if not times or currency not in (None, "", "USD"):
+        return None
+    low, high = (v * times if v and v > 0 else 0 for v in (low, high))
+    if low and high:
+        low, high = min(low, high), max(low, high)
+    ends = [v for v in (low, high) if v]
+    if not ends or min(ends) < 20_000 or max(ends) > 900_000 or max(ends) > 3 * min(ends):
+        return None
+    return round(low), round(high), "h" if period == "HOUR" else ""
+
+
+def plain(company):
+    """An employer's name without punctuation, "Inc." or a country tag, so two spellings are seen as one."""
+    return re.sub(r"(?: (?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|us|usa))+$", "", " ".join(re.sub(r"[^a-z0-9&]+", " ", company.lower()).split()))
+
+
+def one_name(companies):
+    """For each plain name, the spelling used most."""
+    seen = collections.defaultdict(collections.Counter)
+    for company in companies:
+        seen[plain(company)][company] += 1
+    return {key: max(found, key=lambda name: (found[name], -len(name))) for key, found in seen.items()}
+
+
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit")
+
+
+def collect(records, cities, today):
+    """records: (system, title, employer, location, locations JSON, remote flag, link, posted, pay low, pay high,
+    currency, period, text or None). Returns the ads, newest first, one per employer, title and place."""
+    found, where_of = {}, {}
+    for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text in records:
+        company, title = " ".join((company or "").split()), tidy(title or "")
+        if system in SKIP_SOURCES or not company or not title or not office(title) or not (url or "").startswith(("https://", "http://")):
+            continue
+        try:
+            age = (today - dt.date.fromisoformat((posted or "")[:10])).days
+        except ValueError:
+            continue
+        if not -1 <= age <= DAYS:
+            continue
+        pairs = places.parts(structured)
+        labels = tuple(f"{city}, {state.upper()}" for city, state in pairs) or (location or "",)
+        labels = tuple(places.marked(x) for x in labels)
+        text_of_place = " | ".join([places.marked(location), *labels])
+        if text_of_place not in where_of:
+            where_of[text_of_place] = listings.places([places.marked(location), *labels], False)
+        where = where_of[text_of_place]
+        if where is None:
+            continue
+        states, remote = where[0], bool(where[1])
+        # the system's own "remote" flag is believed only when the ad names no town or street
+        if not remote and flag and not pairs and not re.search(r"\d", location or "") and not any(cities.find(location or "", s) for s in states):
+            remote = True
+        pay, source = yearly(low, high, currency, period), 1
+        if not pay:
+            got = pay_text.read(text) if text else None
+            pay, source = (yearly(got[0], got[1], "USD", got[2]) if got else None), 2
+        if not pay:
+            pay, source = (0, 0, ""), 0
+        place = places.show(places.marked(location), pairs, states, remote, cities)
+        key = (plain(company), roles.norm(title), tuple(states), remote, place)
+        was = found.get(key)
+        ad = Ad(company, title, place, tuple(states), remote, max(age, 0), url, listings.level(title), pay[0], pay[1], source, pay[2])
+        if not was or (ad.age, not ad.source) < (was.age, not was.source):     # the newest copy, or one that lists pay
+            found[key] = ad
+    names = one_name(ad.company for ad in found.values())
+    # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
+    return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))
+
+
+def pack(ads, ids):
+    """The file form of some ads (see the top of this file)."""
+    employers, rows = {}, []
+    for i in ids:
+        a = ads[i]
+        rows.append([a.title, employers.setdefault(a.company, len(employers)), a.place, ",".join(a.states), int(a.remote), a.age,
+                     a.url, a.level, a.low, a.high, a.source, a.unit])
+    return {"c": list(employers), "r": rows}
+
+
+def file_name(word):
+    return word.replace("&", "_n_")
+
+
+def index(ads, today, split=SPLIT, own=OWN):
+    """Every file to write, as {path: contents}."""
+    by_word, by_role, matched = collections.defaultdict(list), collections.defaultdict(list), {}
+    for i, ad in enumerate(ads):
+        for word in words.words(ad.title):
+            by_word[word].append(i)
+        if ad.title not in matched:
+            matched[ad.title] = roles.matches(ad.title)
+        for role in matched[ad.title]:
+            by_role[role].append(i)
+    files, shared, counts, cut = {}, collections.defaultdict(set), {}, []
+    for word, ids in by_word.items():
+        if len(ids) < own:
+            shared[word[:2]].update(ids)
+            continue
+        counts[word] = len(ids)
+        name = file_name(word)
+        if len(ids) <= split:
+            files[f"w/{name}.json"] = pack(ads, ids)
+            continue
+        cut.append(word)
+        by_state, remote = {state: [] for state in listings.STATES}, []      # every state has a file, even an empty one
+        cards = {}      # (employer, title): [employer, states, remote], the way the page counts jobs
+        for i in ids:
+            ad = ads[i]
+            if ad.remote:
+                remote.append(i)
+            for state in ad.states:
+                by_state[state].append(i)
+            if ad.level:                        # internships are not in the page's default view
+                card = cards.setdefault((ad.company.lower(), roles.norm(ad.title)), [ad.company, set(), False])
+                card[1].update(ad.states)
+                card[2] = card[2] or ad.remote
+        for state, found in by_state.items():
+            files[f"w/{name}/{state}.json"] = pack(ads, found)
+        files[f"w/{name}/remote.json"] = pack(ads, remote)
+        top = collections.Counter(card[0] for card in cards.values()).most_common(EMPLOYERS)
+        theirs = {company: [] for company, _ in top}
+        for i in ids:
+            if ads[i].company in theirs:
+                theirs[ads[i].company].append(i)
+        for n, (company, _) in enumerate(top):
+            files[f"w/{name}/at_{n}.json"] = pack(ads, theirs[company])
+        files[f"w/{name}/summary.json"] = {"n": len(cards), "states": collections.Counter(s for card in cards.values() for s in card[1]),
+                                           "remote": sum(card[2] for card in cards.values()), "companies": top, **pack(ads, ids[:1500])}
+    for a, b in itertools.combinations(sorted(cut), 2):
+        other = set(by_word[b])
+        files[f"w/{file_name(a)}/and_{file_name(b)}.json"] = pack(ads, [i for i in dict.fromkeys(by_word[a]) if i in other])
+    for prefix, ids in shared.items():
+        files[f"w/_/{file_name(prefix)}.json"] = pack(ads, sorted(ids))
+    for role, ids in by_role.items():
+        files[f"r/{role}.json"] = pack(ads, ids)
+
+    titles, spelled = collections.Counter(), collections.defaultdict(collections.Counter)
+    for ad in ads:
+        if len(ad.title) <= 45 and not re.search(r"\d|\(|,| - ", ad.title):
+            key = " ".join(roles.norm(ad.title).split())
+            titles[key] += 1
+            spelled[key][ad.title] += 1
+    files["suggest.json"] = [[spelled[key].most_common(1)[0][0], n] for key, n in titles.most_common(2000) if n >= 20]
+
+    states = collections.Counter(s for ad in ads for s in ad.states)
+    files["meta.json"] = {
+        "built": today.isoformat(), "days": DAYS, "jobs": len(ads), "employers": len({a.company for a in ads}),
+        "paid": sum(bool(a.source) for a in ads), "paid_text": sum(a.source == 2 for a in ads),
+        "remote": sum(a.remote for a in ads), "states": dict(states), "names": listings.STATES,
+        "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
+        "roles": {role: len(ids) for role, ids in by_role.items()},
+    }
+    return files
+
+
+def check(ads, files, previous, floor=FLOOR):
+    """Refuses a result that looks like a broken download, so the last good one stays. A real fall this large
+    is possible; to accept one, delete market/data/jobs and run again."""
+    meta = files["meta.json"]
+    if len(ads) < floor:
+        raise ValueError(f"only {len(ads):,} ads; expected at least {floor:,}")
+    newest = min(a.age for a in ads)
+    if newest > STALE:
+        raise ValueError(f"the newest ad is {newest} days old: the dataset has stopped updating")
+    if previous and len(ads) < 0.7 * previous["jobs"]:
+        raise ValueError(f"ads fell from {previous['jobs']:,} to {len(ads):,}")
+    for role, before in (previous or {}).get("roles", {}).items():
+        if before >= 500 and meta["roles"].get(role, 0) < 0.5 * before:
+            raise ValueError(f"{role}: fell from {before:,} to {meta['roles'].get(role, 0):,}")
+    missing = [path for path in expected(files) if path not in files]
+    if missing:
+        raise ValueError(f"{len(missing)} files the page would ask for are not there, such as {missing[0]}")
+    bad = [a for a in ads if not (a.url.startswith(("https://", "http://")) and a.title and 0 <= a.age <= DAYS
+                                  and all(s in listings.STATES for s in a.states))]
+    if bad:
+        raise ValueError(f"an ad without a web link, a title, a recent date or a real state: {bad[0]}")
+    raw = [a for a in ads if re.search(r"\d|\(|\|", a.place.split(" +")[0])]
+    if raw:
+        raise ValueError(f"a raw location would reach the page: {raw[0].place}")
+
+
+def expected(files):
+    """Every file of ads that market/search.js can ask for, given meta.json and the summaries it leads to. A missing
+    one is a broken build."""
+    meta = files["meta.json"]
+    paths = [f"r/{role}.json" for role in meta["roles"]] + [f"w/_/{bucket}.json" for bucket in meta["buckets"]]
+    for word in meta["words"]:
+        name = file_name(word)
+        if word not in meta["split"]:
+            paths.append(f"w/{name}.json")
+            continue
+        listed = files.get(f"w/{name}/summary.json", {}).get("companies", [])
+        paths += [f"w/{name}/{x}.json" for x in [*listings.STATES, "remote", "summary", *(f"at_{n}" for n in range(len(listed)))]]
+    return paths + [f"w/{file_name(a)}/and_{file_name(b)}.json" for a, b in itertools.combinations(meta["split"], 2)]
+
+
+def recover(folder):
+    """An earlier run that stopped half way through the swap left the good copy under another name."""
+    old = folder.with_name(folder.name + ".old")
+    if old.exists() and not folder.exists():
+        old.rename(folder)
+
+
+def write(folder, files):
+    """Everything is written beside the old copy first, then swapped in."""
+    fresh, old = folder.with_name(folder.name + ".new"), folder.with_name(folder.name + ".old")
+    recover(folder)
+    shutil.rmtree(fresh, ignore_errors=True)
+    size = 0
+    for path, contents in files.items():
+        target = fresh / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(contents, separators=(",", ":"), ensure_ascii=False)
+        size += target.write_bytes(text.encode("utf-8"))
+    if folder.exists():
+        shutil.rmtree(old, ignore_errors=True)
+        folder.rename(old)
+    try:
+        fresh.rename(folder)
+    except OSError:
+        recover(folder)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+    return size
+
+
+def read(path, today):
+    """(cities, records) from the Parquet file. A file without the ad text gives pay from the pay fields only."""
+    import duckdb                        # only this step needs it, so the tests run without it
+    con = duckdb.connect()
+    columns = {name for name, in con.execute("select name from parquet_schema(?)", [str(path)]).fetchall()}
+    cities = places.Cities()
+    seen = con.execute("select locations from read_parquet(?) where country_iso = 'US' and locations is not null and locations != ''", [str(path)])
+    while batch := seen.fetchmany(100_000):
+        for structured, in batch:
+            cities.add(places.parts(structured))
+    text = "case when coalesce(salary_min, 0) <= 0 and coalesce(salary_max, 0) <= 0 then description end" if "description" in columns else "null"
+    cursor = con.execute(
+        "select ats_type, title, company, location, locations, is_remote, url, posted_at, "
+        f"salary_min, salary_max, salary_currency, salary_period, {text} from read_parquet(?) "
+        "where country_iso = 'US' and posted_at >= ? and posted_at < ? and not coalesce(is_stale, false) "
+        "and title is not null and company is not null and url is not null "
+        "and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')",
+        [str(path), (today - dt.timedelta(days=DAYS)).isoformat(), (today + dt.timedelta(days=2)).isoformat(), OFFICE, NOT_OFFICE])
+
+    def records():
+        while batch := cursor.fetchmany(20_000):
+            yield from batch
+    return cities, records()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--cache", type=Path, help="folder to keep the download in, and reuse it from")
+    parser.add_argument("--source", type=Path, help="a Parquet file already on this computer, read instead of downloading")
+    parser.add_argument("--today", type=dt.date.fromisoformat, default=dt.date.today(), help="the day to count ad ages from")
+    args = parser.parse_args(argv)
+    recover(OUT)
+    previous = json.loads((OUT / "meta.json").read_text(encoding="utf-8")) if (OUT / "meta.json").exists() else None
+
+    with tempfile.TemporaryDirectory() as temp:
+        columns = args.source or (args.cache or Path(temp)) / "columns-text.parquet"
+        if not columns.exists():
+            if args.source:
+                raise ValueError(f"no such file: {columns}")
+            columns.parent.mkdir(parents=True, exist_ok=True)
+            started, part = time.time(), columns.with_suffix(".part")
+            size = parquet_columns.download(URL, part, COLUMNS)
+            part.replace(columns)
+            print(f"downloaded {size / 1e6:.0f} MB in {time.time() - started:.0f}s", flush=True)
+        started = time.time()
+        cities, records = read(columns, args.today)
+        ads = collect(records, cities, args.today)
+        print(f"read {len(ads):,} ads in {time.time() - started:.0f}s", flush=True)
+
+    files = index(ads, args.today)
+    check(ads, files, previous)
+    size = write(OUT, files)
+    meta = files["meta.json"]
+    print(f"wrote {meta['jobs']:,} ads from {meta['employers']:,} employers, {meta['paid']:,} with pay "
+          f"({meta['paid_text']:,} of them read from the ad text); {len(files):,} files, {size / 1e6:.0f} MB")
+
+
+if __name__ == "__main__":
+    main()

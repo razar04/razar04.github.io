@@ -1,0 +1,118 @@
+"""The job builder: which ads are kept, how places and pay read, and which files are written. Run by build_jobs.test.js."""
+import datetime as dt
+import json
+import sys
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import build_jobs  # noqa: E402
+import pay_text  # noqa: E402
+import places  # noqa: E402
+
+TODAY = dt.date(2026, 12, 28)
+
+
+def record(title="Product Manager", company="Acme", location="Newark, NJ", structured=None, flag=False, url=None,
+           posted="2026-12-27", low=None, high=None, currency="USD", period="YEAR", text=None, system="greenhouse"):
+    # crc32, not hash(): hash() changes from run to run, and the builder orders a day's ads by their link
+    url = url if url is not None else f"https://example.com/{zlib.crc32(repr((title, company, location, posted)).encode())}"
+    return (system, title, company, location, structured, flag, url, posted, low, high, currency, period, text)
+
+
+def collect(*records):
+    cities = places.Cities()
+    for r in records:
+        cities.add(places.parts(r[4]))
+    return build_jobs.collect(records, cities, TODAY)
+
+
+# Office work only, from the employer's own page, with a link, posted within the month, in the US.
+kept = collect(record("Product Manager"), record("Store Manager"), record("Registered Nurse"), record("Shift Supervisor"),
+               record("Surgical Services Supervisor"), record("Senior Analyst", url=""), record("Data Analyst", system="builtin"),
+               record("Data Analyst", posted="2026-11-01"), record("Data Analyst", location="London, United Kingdom"))
+assert [a.title for a in kept] == ["Product Manager"], [a.title for a in kept]
+
+# One ad per employer, title and place: the newest, or among equals the one that lists pay.
+same = collect(record(posted="2026-12-20", url="https://example.com/old"), record(url="https://example.com/new"),
+               record(url="https://example.com/paid", low=100000, high=120000), record(company="Acme, Inc.", url="https://example.com/inc"))
+assert [a.url for a in same] == ["https://example.com/paid"], same
+
+# Pay comes from the system's field, else from a range the ad states; never a guess.
+(field,) = collect(record(low=100000, high=140000))
+assert (field.low, field.high, field.source) == (100000, 140000, 1), field
+(worded,) = collect(record(text="The annual base salary range for this role is $150,000 - $180,000."))
+assert (worded.low, worded.high, worded.source) == (150000, 180000, 2), worded
+(none,) = collect(record(text="Join a company that raised $150,000 - $180,000 in bonus payments last year."))
+assert (none.low, none.high, none.source) == (0, 0, 0), none
+assert pay_text.read("We manage $2,000,000 - $5,000,000 in revenue.") is None
+assert build_jobs.yearly(50, 60, "USD", "HOUR") == (104000, 124800, "h")
+assert build_jobs.yearly(5, 900000, "USD", "YEAR") is None
+assert build_jobs.yearly(100000, 120000, "EUR", "YEAR") is None
+
+# Raw location text never reaches a card.
+RAW = ["(USA) 221 River St NJ HOBOKEN Home Office", "US-NJ-Princeton-100-Headquarters", "US - TX - Richardson", "Atlantic city, NJ",
+       "USA VA Chantilly", "Washington, DC", "Remote - US"]
+shown = {raw: collect(record(location=raw))[0].place for raw in RAW}
+for raw, place in shown.items():
+    assert not any(c.isdigit() for c in place) and "(" not in place and "|" not in place, (raw, place)
+    assert "Home" not in place and "Headquarters" not in place and "River" not in place, (raw, place)
+assert shown["Washington, DC"] == "Washington, DC", shown
+assert shown["Remote - US"] == "Remote, US", shown
+
+# An office address is not remote work, whatever the system's flag says.
+(office,) = collect(record(location="221 River St, Hoboken, NJ", flag=True))
+assert not office.remote, office
+
+# Files: rare words share a bucket, very common words are cut by state, and two of them share a file.
+ads = collect(*[record("Sales Manager", company=f"Co{i}", location="Austin, TX") for i in range(4)],
+              *[record("Manager", company=f"Co{i}", location="Newark, NJ") for i in range(3)],
+              *[record("Sales Analyst", company=f"Co{i}", location="Boston, MA") for i in range(3)],
+              record("Horology Specialist"))
+files = build_jobs.index(ads, TODAY, split=5, own=2)
+meta = files["meta.json"]
+assert meta["split"] == ["manager", "sales"], meta["split"]
+assert len(files["w/manager/and_sales.json"]["r"]) == 4
+assert len(files["w/manager/tx.json"]["r"]) == 4 and len(files["w/manager/nj.json"]["r"]) == 3
+assert files["w/manager/summary.json"]["n"] == 7
+assert files["w/_/ho.json"]["r"][0][0] == "Horology Specialist"
+assert meta["jobs"] == len(ads) == 11
+assert files["w/manager/wy.json"]["r"] == [], "a state with none still has its file"
+assert not [p for p in build_jobs.expected(files) if p not in files]
+without = {name: data for name, data in files.items() if name != "w/manager/at_0.json"}
+assert [p for p in build_jobs.expected(without) if p not in without] == ["w/manager/at_0.json"], "an employer's file is checked too"
+assert len(files["w/manager/at_0.json"]["r"]) == 2, "every ad of a listed employer"
+
+# The summary counts jobs as the page shows them: one per employer and title, without internships.
+many = collect(*[record("Sales Manager", company="Co", location=place) for place in ("Austin, TX", "Newark, NJ", "Boston, MA")],
+               record("Sales Manager Intern", company="Co"), record("Sales Manager", company="Other"))
+summary = build_jobs.index(many, TODAY, split=2, own=2)["w/manager/summary.json"]
+assert summary["n"] == 2 and sorted(summary["companies"]) == [("Co", 1), ("Other", 1)], summary["companies"]
+assert summary["states"] == {"tx": 1, "nj": 2, "ma": 1}, summary["states"]
+
+# A hiring system's country tag is not part of the title, and shop-floor trainee posts are not office jobs.
+assert build_jobs.tidy("(USA) Senior Manager, Record to Report") == "Senior Manager, Record to Report"
+assert [build_jobs.office(t) for t in ("Manager In Training - Sanford, ME", "Assistant Service Manager - Winslow, ME", "Assistant Product Manager")] == [False, False, True]
+
+# A new graduate's job is a job, not an internship.
+assert [build_jobs.listings.level(t) for t in ("New Grad- Software Engineer, Platform", "Software Engineering Intern", "Apprentice Estimator")] == [1, 0, 1]
+assert all(len(row) == 12 for name, data in files.items() if isinstance(data, dict) and "r" in data for row in data["r"])
+json.dumps(files)
+
+# A broken download never replaces good files.
+try:
+    build_jobs.check(ads, files, None)
+except Exception:
+    pass
+else:
+    raise AssertionError("11 ads passed as a full set")
+
+# Old ads are never published as today's.
+build_jobs.check(ads, files, None, floor=1)
+try:
+    build_jobs.check([a._replace(age=a.age + 10) for a in ads], files, None, floor=1)
+except ValueError as error:
+    assert "stopped updating" in str(error), error
+else:
+    raise AssertionError("a dataset with nothing new for ten days passed")
+print("ok")

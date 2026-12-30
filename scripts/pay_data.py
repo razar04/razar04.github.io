@@ -25,6 +25,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import listings
+
 DATA = Path(__file__).resolve().parent.parent / "market" / "data"
 OUT = DATA / "pay.json"
 STATE_OUT = DATA / "pay"      # one small file per state, fetched when that state is chosen
@@ -64,7 +67,7 @@ OCCUPATIONS = {
 }
 ALL = "00-0000"     # every occupation together, for comparison
 
-# The closest government job titles to each field, following how match.js sorts job titles (an IT manager is
+# The closest government job titles to each field, as the fields in roles.json sort job titles (an IT manager is
 # under IT operations, a financial analyst appears under both accounting and finance).
 FIELDS = {
     "data": ["15-2051", "15-2031", "15-2041"], "software": ["15-1252", "15-1253", "15-1254"], "itsys": ["15-1211", "15-1212", "15-1242"],
@@ -234,9 +237,8 @@ def states_from(path):
     national = json.loads(OUT.read_text(encoding="utf-8"))["year"]
     if year != national:
         raise ValueError(f"State pay not written: the file is for {year} and the national figures for {national}.")
-    states = json.loads((DATA / "app.json").read_text(encoding="utf-8"))["states"]
     saved = dt.date.fromtimestamp(Path(path).stat().st_mtime).isoformat()      # when it was downloaded
-    built = build_states(rows, year, list(states), saved)
+    built = build_states(rows, year, list(listings.STATES), saved)
     check_losses(built, STATE_OUT)
     STATE_OUT.mkdir(exist_ok=True)
     for state, data in built.items():

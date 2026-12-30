@@ -3,49 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>US job market dashboard | Raza Ali</title>
-<meta name="description" content="Where your office field stands, what has changed, and what to do next. A US job market dashboard built on public data.">
-<meta name="theme-color" content="#ffffff">
-<meta property="og:title" content="US job market dashboard">
-<meta property="og:description" content="Where your field stands, what has changed, and what to do next.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23050608'/%3E%3Cpath d='M10 44 24 28l12 8 18-20' fill='none' stroke='%234c8dff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Bearings · Who’s hiring for your job, and how tough is it?</title>
+<meta name="description" content="Search any office job title in any US state: who is hiring, what they pay, how the market is doing and how long your money lasts. Free, no sign-up.">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101216" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Bearings: who’s hiring for your job?">
+<meta property="og:description" content="Jobs, pay, trends and your runway, for any US office job title. Free, no sign-up.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b4fd8'/%3E%3Cpath d='M22 10 18 18 10 22 14 14Z' fill='white'/%3E%3C/svg%3E">
 <link rel="preload" href="../assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="data/app.json" as="fetch" crossorigin>
-<link rel="preload" href="roles.json" as="fetch" crossorigin>
-<link rel="stylesheet" href="market.css">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#app">Skip to the fields</a>
+<a class="skip" href="#app">Skip to content</a>
 <header class="top">
-  <a class="brand" href="../">Raza Ali</a>
-  <button type="button" class="search" id="search" hidden></button>
-  <div class="top-right" id="topRight"></div>
+  <a class="brand" href="./" data-home><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M22 10 18 18 10 22 14 14Z"/></svg>Bearings</a>
+  <button type="button" class="savedlink" data-saved>Saved <span id="savedCount" hidden></span></button>
 </header>
-<p class="stale" id="stale" role="status" hidden></p>
-<div class="boot" id="boot" role="status">
-  <h1>US job market</h1>
-  <p>Loading the latest figures&hellip;</p>
-</div>
-<noscript><style>#boot{display:none}</style><div class="boot"><h1>US job market</h1><p>This page needs JavaScript to draw its figures.</p></div></noscript>
-<main>
-<section class="open" id="open" aria-label="Your answer" hidden></section>
-<div class="app" id="app" hidden>
-  <div id="view"></div>
-  <div class="scrim" id="scrim" hidden></div>
-  <aside class="side" id="side" aria-label="Field detail"></aside>
-</div>
+<main id="app">
+  <div class="notice boot" role="status"><h1>Bearings</h1><p>Loading the latest jobs and figures&hellip;</p></div>
 </main>
-<footer class="page-foot" id="foot" hidden>
+<noscript><div class="notice"><p>This page needs JavaScript.</p></div></noscript>
+<footer class="foot">
+  <span id="updated"></span>
+  <a href="#about">About the data</a>
   <span>Built by <a href="../">Raza Ali</a></span>
-  <a href="#method">About the data</a>
-  <span id="built"></span>
-  <button type="button" id="forget">Forget my choices on this device</button>
 </footer>
-<script src="claims.js"></script>
-<script src="match.js"></script>
 <script src="roles.js"></script>
-<script src="core.js"></script>
-<script src="sections.js"></script>
-<script src="market.js"></script>
+<script src="search.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

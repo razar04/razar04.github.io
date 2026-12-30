@@ -1,0 +1,172 @@
+/* What a search means (market/search.js), and the built job files where there are any. */
+const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { MARKET, read, createSearch, math, PYTHON } = require('./load');
+const cases = require('./search.cases.json');
+
+const META = { built: '2026-12-28', words: { manager: 80000, sales: 31000, engineer: 46000, architect: 3000, planner: 900 },
+  split: ['engineer', 'manager', 'sales'], buckets: ['ho'], roles: { 'product-manager': 3400 } };
+const S = createSearch(META);
+
+/* a row as scripts/build_jobs.py writes it */
+const row = (title, employer, { place = 'Newark, NJ', states = 'nj', remote = 0, age = 1, level = 2, low = 0, high = 0, source = low || high ? 1 : 0, url } = {}) =>
+  [title, employer, place, states, remote, age, url || `https://example.com/${encodeURIComponent(`${title}-${employer}-${place}-${age}`)}`, level, low, high, source, ''];
+const file = (...rows) => {
+  const c = [...new Set(rows.map(r => r[1]))];
+  return { c, r: rows.map(r => [r[0], c.indexOf(r[1]), ...r.slice(2)]) };
+};
+const ads = (...rows) => S.ads([file(...rows)], []);
+
+test('the page and the build split a title into the same words', () => {
+  const titles = cases.map(c => c[0]);
+  for (const [title, want] of cases) assert.deepStrictEqual(S.words(title), want, title);
+  const script = 'import json,sys; sys.path.insert(0, sys.argv[1]); import words; print(json.dumps([words.words(t) for t in json.load(sys.stdin)]))';
+  const out = JSON.parse(execFileSync(PYTHON, ['-B', '-c', script, path.join(__dirname, '..', 'scripts')], { input: JSON.stringify(titles), encoding: 'utf8' }));
+  assert.deepStrictEqual(out, cases.map(c => c[1]));
+});
+
+test('any title has a plan: its role, its rarest word, or a bucket of rare words', () => {
+  const plan = (q, w = 'all') => S.plan(S.parse(q), w);
+  assert.deepStrictEqual(plan('Product Manager').files, ['r/product-manager.json']);
+  assert.deepStrictEqual(plan('Healthcare Product Manager').need, ['healthcare'], 'an extra word narrows the role');
+  assert.deepStrictEqual(plan('Planner Architect').files, ['w/planner.json'], 'the rarer word has the smaller file');
+  assert.deepStrictEqual(plan('Horologist').files, ['w/_/ho.json']);
+  assert.deepStrictEqual(plan('Zyzzyva').files, [], 'a word no ad has asks for no file');
+  assert.deepStrictEqual(plan('Zyzzyva Manager'), { files: [], need: ['zyzzyva', 'manager'], dropped: ['zyzzyva'], partial: false }, 'and is never dropped from the search');
+  for (const odd of ['constructor', 'toString', '__proto__ manager', 'hasOwnProperty']) assert.doesNotThrow(() => plan(odd), odd);
+});
+
+test('a level typed narrows to that level, and an abbreviation with several meanings asks which', () => {
+  const level = q => S.parse(q).level;
+  assert.strictEqual(level('Senior Manager of Business Operations'), 'manager');
+  assert.strictEqual(level('Senior Product Manager'), 'senior');
+  assert.strictEqual(level('Product Manager'), null);
+  assert.strictEqual(level('Chief of Staff'), null);
+  assert.strictEqual(level('Staff Accountant'), null);
+  assert.strictEqual(level('Director of Marketing'), 'director');
+  const pm = createSearch({ ...META, roles: { 'product-manager': 1, 'project-manager': 1, 'program-manager': 1 } }).parse('PM');
+  assert.strictEqual(pm.ambiguous, true);
+  assert.strictEqual(pm.choices.length, 3);
+});
+
+test('only an obvious spelling slip is corrected unasked', () => {
+  const T = createSearch({ ...META, words: { project: 5000, manager: 80000, urologist: 600, hydrologist: 200 } });
+  assert.strictEqual(T.respell('Project Mangaer'), 'project manager');
+  assert.strictEqual(T.obvious('Project Mangaer', 'project manager'), true);
+  assert.strictEqual(T.obvious('Horologist', T.respell('Horologist')), false, 'a rare job is not turned into another');
+});
+
+test('very common words are cut by state, and two of them have a file of their own', () => {
+  const plan = (q, w) => S.plan(S.parse(q), w);
+  assert.deepStrictEqual(plan('Manager', 'all'), { files: ['w/manager/summary.json'], need: ['manager'], dropped: [], partial: true });
+  assert.deepStrictEqual(plan('Manager', 'ny').files, ['w/manager/ny.json', 'w/manager/remote.json']);
+  assert.strictEqual(plan('Manager', 'ny').summary, 'w/manager/summary.json', 'the map counts every state');
+  for (const where of ['all', 'ny', 'remote']) {
+    const got = plan('Sales Manager', where);
+    assert.deepStrictEqual(got.files, ['w/manager/and_sales.json'], where);
+    assert.strictEqual(got.partial, false, 'never a sample of one word passed off as both');
+  }
+});
+
+test('one employer and title is one card, listing every state it names', () => {
+  const list = ads(row('Product Manager', 'Acme', { states: 'il', place: 'Chicago, IL', age: 0 }), row('Product Manager', 'Acme', { states: 'ny', place: 'New York, NY', age: 3, remote: 1 }),
+    row('Product Manager', 'Bolt', { age: 2 }));
+  const cards = S.group(list);
+  assert.strictEqual(cards.length, 2);
+  assert.deepStrictEqual(cards[0].states.sort(), ['il', 'ny']);
+  assert.strictEqual(cards[0].remote, true);
+  assert.strictEqual(cards[0].others.length, 1);
+  assert.deepStrictEqual(S.byState(cards), { il: 1, ny: 1, nj: 1 });
+  assert.strictEqual(list[0].states.length, 1, 'the ads themselves are left as they were');
+});
+
+test('no employer fills a day, and dates stay in order', () => {
+  const rows = Array.from({ length: 6 }, (_, i) => row(`Analyst ${i}x`, 'Flood', { age: 0 }));
+  const cards = S.spread(S.group(ads(...rows, row('Analyst', 'Other', { age: 0 }), row('Analyst', 'Older', { age: 1 }))));
+  assert.deepStrictEqual(cards.map(c => c.company), ['Flood', 'Flood', 'Flood', 'Other', 'Flood', 'Flood', 'Flood', 'Older']);
+});
+
+test('filters: state, age, pay, level and remote', () => {
+  const list = ads(row('Analyst', 'A', { low: 150000, high: 180000 }), row('Analyst', 'B', { age: 9 }), row('Analyst', 'C', { low: 90000, high: 120000 }),
+    row('Analyst Intern', 'D', { level: 0 }), row('Analyst', 'E', { states: '', remote: 1, place: 'Remote, US' }), row('Analyst', 'F', { states: 'tx' }));
+  const names = f => S.filter(list, { where: 'all', days: 30, level: 'any', ...f }).map(a => a.company).sort().join('');
+  assert.strictEqual(names({}), 'ABCEF', 'internships are left out unless asked for');
+  assert.strictEqual(names({ level: 'intern' }), 'D');
+  assert.strictEqual(names({ days: 7 }), 'ACEF');
+  assert.strictEqual(names({ pay: 140000 }), 'A', 'an ad with no pay listed is not assumed to pay enough');
+  assert.strictEqual(names({ pay: 140000, unlisted: true }), 'ABEF');
+  assert.strictEqual(names({ where: 'nj' }), 'ABC');
+  assert.strictEqual(names({ where: 'nj', withRemote: true }), 'ABCE');
+  assert.strictEqual(names({ where: 'remote' }), 'E');
+  assert.strictEqual(names({ pay: 100000 }), 'AC', 'a range that reaches the figure');
+  assert.strictEqual(names({ pay: 100000, floor: true }), 'A', 'or one that starts there');
+});
+
+test('typical pay counts each employer once and needs five of them', () => {
+  const copies = Array.from({ length: 8 }, (_, i) => row(`Analyst ${i}`, 'Spam', { low: 70000, high: 200000 }));
+  const others = [['B', 100000], ['C', 110000], ['D', 120000], ['E', 130000]].map(([c, v]) => row('Analyst', c, { low: v, high: v }));
+  const got = S.payStats(ads(...copies, ...others));
+  assert.strictEqual(got.employers, 5);
+  assert.strictEqual(got.median, 120000);
+  assert.strictEqual(S.payStats(ads(...copies, ...others.slice(0, 3))), null);
+  assert.strictEqual(S.payStats(ads(...copies, ...others.slice(0, 3), row('Analyst', 'F', { low: 90000 }))), null, '"from $90k" is not a salary');
+});
+
+test('an ad read from two files counts once, and ages as the files get older', () => {
+  const one = file(row('Analyst', 'A', { age: 2 }));
+  const late = createSearch(META, '2026-12-31').ads([one, one], []);
+  assert.strictEqual(late.length, 1);
+  assert.strictEqual(late[0].age, 5);
+});
+
+test('each kind of title reads its market figures from a sensible field', () => {
+  const sector = q => S.sectorFor(S.parse(q));
+  assert.deepStrictEqual(sector('Solutions Architect'), { slug: 'itsys', close: true });
+  assert.deepStrictEqual(sector('Business Operations Manager'), { slug: 'pm', close: false });
+  assert.strictEqual(sector('Supply Chain Planner').slug, 'logistics');
+  assert.strictEqual(sector('Product Analyst').slug, 'data');
+  assert.strictEqual(sector('Sales Manager').slug, 'sales');
+  assert.strictEqual(sector('Horologist'), null, 'no field is better than a wrong one');
+});
+
+test('changes since earlier dates', () => {
+  const flat = Array(200).fill(100), rise = [...Array(196).fill(100), 120, 120, 120, 120];
+  assert.strictEqual(math.since(flat, 52), 0);
+  assert.ok(Math.abs(math.since(rise, 52) - 20) < 1e-9);
+  assert.strictEqual(math.since([1, 2, 3], 52), null, 'the series is not that long');
+  assert.strictEqual(math.changes(flat).length, 6);
+  assert.strictEqual(math.phrase(2), 'about the same as');
+  assert.strictEqual(math.phrase(-12.4), 'down 12% from');
+});
+
+test('the runway spends the benefit while it lasts, then savings alone', () => {
+  const close = (got, want) => assert.ok(Math.abs(got - want) < 0.01, `${got} is not ${want}`);
+  close(math.runway({ spend: 2000, benefit: 500, weeks: 2 }), 0.5);                      // two weeks of benefit, no savings
+  close(math.runway({ savings: 30000, severance: 12000, spend: 4500, benefit: 450, weeks: 26 }), 11.93);
+  close(math.runway({ savings: 3000, spend: 3000 }), 1);
+  close(math.runway({ spend: 3000, benefit: 300, weeks: 26 }), 0);                        // the benefit does not cover it
+  close(math.runway({ savings: 1e9, spend: 1 }), 120);
+});
+
+/* Five kinds of worker against the real files. Skipped where the files have not been built. */
+const built = fs.existsSync(path.join(MARKET, 'data', 'jobs', 'meta.json'));
+test('five searches against the built files give whole, ordered results', { skip: !built && 'market/data/jobs is not built' }, () => {
+  const meta = read('data/jobs/meta.json'), real = createSearch(meta), outlook = read('data/outlook.json');
+  const load = f => read(`data/jobs/${f}`);                    // a file the plan asks for and is not there is a failure
+  for (const [query, where] of [['Product Manager', 'ny'], ['Senior Manager Business Operations', 'tx'], ['Product Analyst', 'ca'], ['Solutions Architect', 'wa'],
+    ['Supply Chain Planner', 'oh'], ['Implementation Consultant', 'all'], ['Sales Manager', 'all']]) {
+    const parsed = real.parse(query), plan = real.plan(parsed, where), list = real.ads(plan.files.map(load), plan.need);
+    assert.ok(list.length, `${query}: nothing at all`);
+    assert.ok(!plan.partial, query);
+    for (const [i, a] of list.entries()) {
+      assert.ok(/^https?:\/\//.test(a.url), `${query}: ${a.url}`);
+      assert.ok(a.title && a.company && a.place, `${query}: blank field`);
+      assert.ok(!/\d{3}|\||\(/.test(a.place.replace(/ \+\d+ more$/, '')), `${query}: raw location "${a.place}"`);
+      assert.ok(a.states.every(s => s in outlook.states), `${query}: state ${a.states}`);
+      assert.ok(a.age >= 0 && a.age <= meta.days + 1 && (!i || list[i - 1].age <= a.age), `${query}: out of date order`);
+    }
+    const rich = real.filter(list, { where, days: 30, level: 'any', pay: 140000 });
+    assert.ok(rich.every(a => (a.high || a.low) >= 140000), `${query}: pay filter`);
+    assert.ok(real.filter(list, { where, days: 30, level: 'any' }).every(a => a.level !== 0), `${query}: internships`);
+  }
+});

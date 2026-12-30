@@ -1,3 +1,4 @@
-# built locally by scripts/open_jobs.py; too large for git history
+# built by scripts/build_jobs.py; too large for git history
+market/data/jobs*/
 market/data/all*/
 __pycache__/

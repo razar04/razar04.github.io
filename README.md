@@ -1,18 +1,17 @@
 # razar04.github.io
 
-My portfolio, and a US job market dashboard at [/market/](https://razar04.github.io/market/).
+My portfolio, and Bearings, a US job search page at [/market/](https://razar04.github.io/market/).
 
-- `index.html`, `site.css`, `surface.js`: the home page. The terrain is drawn from the dashboard's data.
-- `market/`: the dashboard. Plain HTML and JavaScript, no build step. `core.js` works out the figures, `claims.js` decides what the page may say about them, `match.js` turns a job title into suggested fields, `sections.js` holds the supporting sections and `market.js` draws the page.
-- `scripts/update_data.py`: pulls the data, checks it, and writes `market/data/market.json`, `market/data/app.json` and `market/data/listings/`. If a check fails, nothing is written.
-- `scripts/app_data.py`, `scripts/listings.py`: build `app.json` and the per-field role lists the dashboard reads.
-- `.github/workflows/refresh-data.yml`: runs that script every Monday and Thursday.
-- Fields are limited to corporate work. The list is `CORPORATE` in the script.
+- `index.html`, `site.css`, `surface.js`: the home page. The terrain is drawn from `market/data/market.json`.
+- `market/`: Bearings. Plain HTML and JavaScript, no build step. `search.js` decides which ads a search means and what they add up to, `charts.js` draws, and `app.js` is the page. `roles.json` says which titles belong to which job role.
+- `scripts/build_jobs.py`: turns the open [ats-scrapers](https://github.com/stapply-ai/ats-scrapers) dataset into the small search files in `market/data/jobs/` (not in git: about 300 MB). Needs `pip install duckdb`; downloads about 4.5 GB. `places.py`, `pay_text.py` and `words.py` read places, stated pay and title words.
+- `scripts/update_data.py`, `scripts/outlook.py`: pull the market figures, check them, and write `market/data/market.json` and `market/data/outlook.json`. If a check fails, nothing is written.
+- `.github/workflows/refresh-data.yml`: rebuilds the jobs daily and the market figures on Mondays and Thursdays, tests, and publishes.
 - `market/data/challenger.json`: announced layoffs, updated by hand from the monthly Challenger, Gray & Christmas report.
-- `market/data/reports.json`: true unemployment (monthly), applications per hire (twice a year) and tech layoffs, updated by hand from published reports.
+- `market/data/reports.json`: applications per hire (twice a year) and other published figures, updated by hand.
 
-Run it yourself: `python3 scripts/update_data.py`, then `python3 -m http.server`.
+Run it yourself: `python3 scripts/update_data.py`, `python3 scripts/build_jobs.py --cache ~/jobs-cache`, then `python3 -m http.server`.
 
-Test it: `node --test` from this folder (Node and Python, nothing to install). The tests check that listing filters and links agree, that each statement matches its figures, that remote means fully remote, and that job titles get sensible suggestions. A new refresh with data that breaks one of these will show here.
+Test it: `node --test` from this folder (Node and Python). The tests check how titles, places, pay, levels and remote are read, that the page and the build split words the same way, that counts match what can be opened, the runway arithmetic, and, where the job files are built, that searches give whole, ordered results.
 
-Data: Indeed Hiring Lab (CC BY 4.0), FRED, Challenger, Gray & Christmas, the Ludwig Institute for Shared Economic Prosperity, Greenhouse, Layoffs.fyi, and public company job boards. Built with Claude.
+Data: Indeed Hiring Lab (CC BY 4.0), Bureau of Labor Statistics (directly and through FRED), the Ludwig Institute for Shared Economic Prosperity, Challenger, Gray & Christmas, Greenhouse, ats-scrapers, and public company job boards. Built with Claude.

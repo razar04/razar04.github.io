@@ -1,7 +1,7 @@
 name: Refresh data and publish
 
 # Needs, once, in the repository on GitHub: Settings > Pages > Build and deployment > Source: "GitHub Actions".
-# The full set of jobs (market/data/all/) is built here and published, but never committed: it is too big for git
+# The job search files (market/data/jobs/) are built here and published, but never committed: they are too big for git
 # history. The last set that passed the tests is kept in the Actions cache. With no set at all, nothing is
 # published and the site stays as it is.
 
@@ -50,7 +50,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add market/data/market.json market/data/app.json market/data/listings
+          git add market/data/market.json market/data/outlook.json
           git diff --cached --quiet && exit 0
           git commit -m "Refresh job market data"
           git push
@@ -58,21 +58,21 @@ jobs:
       - name: Bring back the last good set of jobs
         uses: actions/cache/restore@v6
         with:
-          path: market/data/all
-          key: open-jobs-${{ github.run_id }}
-          restore-keys: open-jobs-
+          path: market/data/jobs
+          key: jobs-v2-${{ github.run_id }}
+          restore-keys: jobs-v2-
       - name: Build all the jobs
         id: jobs
         continue-on-error: true
         timeout-minutes: 20
         run: |
           pip install --disable-pip-version-check duckdb==2.0.1
-          python3 scripts/open_jobs.py
+          python3 scripts/build_jobs.py
       - name: Clear anything half built
         run: |
-          rm -rf market/data/all.new
-          if [ -d market/data/all ]; then rm -rf market/data/all.old
-          elif [ -d market/data/all.old ]; then mv market/data/all.old market/data/all
+          rm -rf market/data/jobs.new
+          if [ -d market/data/jobs ]; then rm -rf market/data/jobs.old
+          elif [ -d market/data/jobs.old ]; then mv market/data/jobs.old market/data/jobs
           fi
 
       - uses: actions/setup-node@v7
@@ -80,20 +80,20 @@ jobs:
           node-version: "26"
       - name: Require the full set of jobs
         run: |
-          test -f market/data/all/index.json || { echo "::error::No full set of jobs. The site is left as it is."; exit 1; }
+          test -f market/data/jobs/meta.json || { echo "::error::No full set of jobs. The site is left as it is."; exit 1; }
       - name: Check the page and the jobs before publishing
         run: node --test
       - name: Keep this set for next time
         if: steps.jobs.outcome == 'success'
         uses: actions/cache/save@v6
         with:
-          path: market/data/all
-          key: open-jobs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: market/data/jobs
+          key: jobs-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Gather the website
         run: |
           mkdir _site
           git ls-files -z -- . ':(exclude).github' ':(exclude)scripts' ':(exclude)tests' ':(exclude)README.md' | xargs -0 cp --parents -t _site
-          cp -r market/data/all _site/market/data/all
+          cp -r market/data/jobs _site/market/data/jobs
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
