@@ -84,7 +84,7 @@ test('a skill ad is matched to its title ad, and postings that look alike carry 
   assert.deepStrictEqual(python('import build_jobs; print(json.dumps([build_jobs.stamp(u) for u in json.load(sys.stdin)]))', links), links.map(T.stamp));
   /* two postings alike in employer, title, states and day: both rows carry a code; a third, alone, does not */
   const rows = python(`import build_jobs, datetime, types
-ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), url='https://example.com/' + n, place=p)
+ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), team=0, url='https://example.com/' + n, place=p)
        for n, s, p in json.load(sys.stdin)]
 files = {}; build_jobs.skill_files(ads, datetime.date(2026, 12, 28), {'Data Analyst': []}, files)
 print(json.dumps(next(v['r'] for k, v in files.items() if k.count('/') == 1)))`, [['1', 'ca', 'Santa Rosa'], ['2', 'ca', 'Remote'], ['3', 'ny', 'Albany']]);
@@ -260,4 +260,25 @@ test('typing "Vice President" still finds the bank ones, and picking "Director a
   assert.deepStrictEqual(titles({ level: 'director', vp: S.saysVP('VP Marketing') }), ['Vice President, Marketing', 'VP Marketing']);
   assert.deepStrictEqual(titles({ level: 'director' }), ['VP Marketing']);
   assert.deepStrictEqual(titles({ level: 'senior' }), ['Vice President, Marketing', 'Senior Marketing Analyst']);
+});
+
+test('an ad manages people, or has no direct reports, only when its own words say so', () => {
+  const cases = [['You will lead a team of 5 engineers.', 1], ['Lead, coach, and develop a team of accounting staff.', 1], ['Hire, train and coach staff.', 1], ['This role will have direct reports.', 1],
+    ['Supervisory Responsibilities: This position supervises up to 25 employees.', 1], ['Conducts annual performance reviews.', 1],
+    ['This is an individual contributor role.', 2], ['The role has no direct reports.', 2], ['SUPERVISORY RESPONSIBILITIES: None', 2], ['This job has no supervisory responsibilities.', 2],
+    ['5+ years of experience managing a team of analysts.', 0], ['Lead a cross-functional team of partners.', 0], ['We hire and develop great people.', 0], ['We are building a team of kind people.', 0],
+    ['May supervise junior staff.', 0], ["If you're ready to grow, lead and make a difference, come join our team.", 0], ['Acme recruits, hires, trains and promotes all personnel without regard to race.', 0], ['Works in a group or as an individual contributor.', 0], ['Supervisory responsibility: 0-5 Direct Reports', 1], ['You will work with a great team.', 0], ['Hold regular meetings with direct reports of the CEO.', 0], ['Experience in a leadership role with or without direct reports.', 0], ['', 0]];
+  const got = python('import people; print(json.dumps([people.read(t) for t, _ in json.load(sys.stdin)]))', cases);
+  assert.deepStrictEqual(cases.map((c, i) => [c[0], got[i]]), cases);
+});
+
+test('hiding people-manager jobs drops only the ads that say so, and both kinds of file carry the answer', () => {
+  const base = row('Marketing Manager', 'Acme', 4), more = (name, ...rest) => [name, ...base.slice(1, 6), `https://example.com/${name}`, ...base.slice(7), ...rest];
+  const list = ads(more('Marketing Manager', [], 1), more('Brand Manager', [], 2), more('Growth Manager', [3]), more('Email Manager'));
+  assert.deepStrictEqual(list.map(a => a.team), [1, 2, 0, 0]);
+  assert.deepStrictEqual(S.filter(list, { where: 'all', days: 30, pay: 0, noTeams: true }).map(a => a.title), ['Brand Manager', 'Growth Manager', 'Email Manager']);
+  assert.strictEqual(S.filter(list, { where: 'all', days: 30, pay: 0 }).length, 4);
+  const T = createSearch({ ...META, skills: [{ id: 'sql', name: 'SQL', group: 'x', also: [], n: 1 }] });
+  const lean = (...end) => ['Data Lead', 0, 'ny', 0, 4, 5, 0, 0, 0, '', [0], '', ...end];
+  assert.deepStrictEqual(T.skillAds({ c: ['Acme'], r: [lean(), lean('abc'), lean('', 1), lean('abc', 2)] }, ['sql']).map(a => [a.code, a.team]), [['', 0], ['abc', 0], ['', 1], ['abc', 2]]);
 });

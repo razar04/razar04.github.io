@@ -6,7 +6,7 @@ company hiring sites, cut into small files by the words in the title, so a brows
     python scripts/build_jobs.py --source FILE # read a Parquet file already here, and download nothing
 
 The dataset is one Parquet file of about 5 GB, mostly ad text. The columns used here are fetched by byte range.
-The text is read only to find a stated pay range in ads whose pay fields are empty; none of it is kept.
+The text is read only for a stated pay range, for skills, and for whether the job manages people; none of it is kept.
 Needs: pip install duckdb.
 
 What is written, under market/data/jobs/:
@@ -22,7 +22,8 @@ What is written, under market/data/jobs/:
 A file of ads is {"c": [employer, ...], "r": [row, ...]}, newest first, a row being
 [title, employer number, place, "ny,nj", remote 0/1 (2: a remote job open to the listed states only, counted in none), days old, link, level, pay low, pay high, pay source, pay unit].
 Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields and 2 for its text; unit is "h" when
-the ad gave it by the hour. Level is a position in listings.LEVELS.
+the ad gave it by the hour. Level is a position in listings.LEVELS. After those, when there are any: the skill numbers,
+then 1 if the ad says the job manages people or 2 if it says nobody reports to it (scripts/people.py).
 
 Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
 """
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import listings
 import parquet_columns
 import pay_text
+import people
 import places
 import roles
 import skills
@@ -228,7 +230,7 @@ def one_name(companies):
 
 
 # only: the states a remote ad is open to when they are too many to count it in each; states is then empty
-Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only", defaults=((),))
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team", defaults=((), 0))
 
 
 def collect(records, cities, today):
@@ -289,8 +291,9 @@ def collect(records, cities, today):
         age = max(age, 0)
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
-        shows = tuple(skills.read(title, pay_text.plain(text) if text else "", company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only)
+        said = pay_text.plain(text) if text else ""
+        shows = tuple(skills.read(title, said, company))      # only for the copy that is kept
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only, people.read(said))
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))
@@ -308,7 +311,7 @@ def pack(ads, ids):
         a = ads[i]
         row = [a.title, employers.setdefault(a.company, len(employers)), a.place, *reach(a), a.age,
                a.url, a.level, a.low, a.high, a.source, a.unit]
-        rows.append(row + [list(a.skills)] if a.skills else row)
+        rows.append(row + [list(a.skills), a.team] if a.team else row + [list(a.skills)] if a.skills else row)
     return {"c": list(employers), "r": rows}
 
 
@@ -417,7 +420,7 @@ def skill_files(ads, today, matched, files):
                 primary[a.title] = roles.primary(a.title, matched[a.title])
             rows.append([a.title, employers.setdefault(a.company, len(employers)), *reach(a), a.age,
                          a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]]
-                        + ([stamp(a.url)] if looks[alike(a)] > 1 else []))
+                        + (["" if looks[alike(a)] == 1 else stamp(a.url), a.team] if a.team else [stamp(a.url)] if looks[alike(a)] > 1 else []))
         name = f"s/{skills.IDS[number]}"
         files[f"{name}.json"] = {"b": built, "c": list(employers), "r": rows}
         for n in range(0, len(ids), SHARD):

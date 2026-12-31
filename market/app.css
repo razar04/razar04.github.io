@@ -59,7 +59,7 @@ main{display:block;max-width:1120px;margin:0 auto;padding:0 16px 40px;min-height
 .hints{position:absolute;z-index:15;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line2);border-radius:12px;box-shadow:0 14px 34px -12px rgba(0,0,0,.3)}
 .hints li{padding:11px 12px;border-radius:8px;cursor:pointer}
 .hints li[aria-selected=true],.hints li:hover{background:var(--accent-soft)}
-.find:not(.big){grid-template-columns:minmax(0,1fr) 100px 46px;gap:6px}
+.find:not(.big){grid-template-columns:minmax(0,1fr) 116px 46px;gap:6px}
 .find:not(.big) input{padding:0 8px 0 12px}
 .find:not(.big) select{padding:0 4px;font-size:14px}
 .find:not(.big) .primary{padding:0;display:grid;place-items:center}

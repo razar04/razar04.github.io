@@ -168,7 +168,7 @@ function ads(files, need) {
         if (!need.every(w => have.includes(w))) continue;
       }
       out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), age: r[5] + late,
-        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE });
+        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE, team: r[13] || 0 });
     }
   }
   return out.sort((a, b) => a.age - b.age);
@@ -267,7 +267,7 @@ function isAgency(company) {
   return out;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, vp, company, withRemote, noAgencies}. vp: "vice president" was typed. pay: an ad passes when its range
+/* filters: {where, days, pay, floor, unlisted, level, vp, company, withRemote, noAgencies, noTeams}. vp: "vice president" was typed. pay: an ad passes when its range
    reaches that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
   const group = LEVEL_GROUPS.find(g => g.id === f.level) || LEVEL_GROUPS[0];
@@ -278,6 +278,7 @@ function filter(list, f) {
     if (group.levels ? !group.levels.includes(a.level) && !(f.vp && a.level && saysVP(a.title)) : a.level === 0) return false;    // internships only when asked for
     if (f.company && a.company !== f.company) return false;
     if (f.noAgencies && isAgency(a.company)) return false;
+    if (f.noTeams && a.team === 1) return false;         // 1: the ad says the job manages people, 2: that it does not (scripts/people.py)
     if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !top(a)))) return false;
     return true;
   });
@@ -509,7 +510,7 @@ function skillAds(file, ids) {
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
       /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
          saving hold; code is there when another posting has the same print, and tells them apart */
-      code: r[12] || '', print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+      code: r[12] || '', team: r[13] || 0, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
   });
   return out;
 }
