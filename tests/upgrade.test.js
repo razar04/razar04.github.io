@@ -249,7 +249,10 @@ test('a vice president at a big bank is a middle rank, and everywhere else is st
   const cases = [['Java Engineer, Vice President', 'JPMorgan Chase', 3], ['Data Lead, Vice President', 'MUFG', 5], ['Group Manager - Vice President', 'Citi', 4],
     ['Assistant Vice President, Credit Risk', 'State Street', 3], ['Product Manager, VP', 'Barclays', 3], ['Vice President, Audit', 'Morgan Stanley (Private)', 3],
     ['Senior Vice President, Risk', 'Citi', 6], ['Vice President, Head of Sales', 'BlackRock', 6], ['Executive Director', 'JPMorgan Chase', 6], ['Chief Investment Office Controller, Vice President', 'JPMorgan Chase', 3],
-    ['Vice President, Marketing', 'Humana', 6], ['Vice President, Lending', 'Citizens Bank', 6], ['Data Analyst', 'Citi', 2]];
+    ['Vice President, Marketing', 'Humana', 6], ['Vice President, Lending', 'Citizens Bank', 6], ['Data Analyst', 'Citi', 2],
+    ['Assistant Vice President, Underwriting', 'Acme Insurance', 3], ['Assistant Vice President, Advancement', 'State University', 6], ['Senior Vice President, Product Manager', 'Citi', 3], ['Senior Vice President, Director of Engineering', 'Citi', 6],
+    ['Vice President, Software Engineer', 'TD', 3], ['Vice President, Sales', 'TD Synnex', 6],
+    ['Executive Assistant, Office of the Assistant Vice President for Development', 'State University', 2], ['Vice President, Office of the Chief Risk Officer', 'Humana', 6], ['Assistant Vice President, Casualty', 'Arch Capital Group Ltd', 3]];
   const got = python('import listings; print(json.dumps([listings.level(t, c) for t, c, _ in json.load(sys.stdin)]))', cases);
   assert.deepStrictEqual(got, cases.map(c => c[2]));
 });
@@ -281,4 +284,14 @@ test('hiding people-manager jobs drops only the ads that say so, and both kinds 
   const T = createSearch({ ...META, skills: [{ id: 'sql', name: 'SQL', group: 'x', also: [], n: 1 }] });
   const lean = (...end) => ['Data Lead', 0, 'ny', 0, 4, 5, 0, 0, 0, '', [0], '', ...end];
   assert.deepStrictEqual(T.skillAds({ c: ['Acme'], r: [lean(), lean('abc'), lean('', 1), lean('abc', 2)] }, ['sql']).map(a => [a.code, a.team]), [['', 0], ['abc', 0], ['', 1], ['abc', 2]]);
+});
+
+test('recruiters who write "our client" are labelled, and firms that hire their own staff are not', () => {
+  for (const name of ['Rad Hires', 'RES Consultant Group', 'People Solutions Center', 'Axiom Path', 'Career Strategies']) assert.ok(S.isAgency(name), name);
+  for (const name of ['AgileEngine', 'RSM', 'Axiom Space', 'SandboxAQ', 'Submittable', 'Comscore']) assert.ok(!S.isAgency(name), name);
+});
+
+test('a care job written with an underscore is still left out', () => {
+  const got = python('import build_jobs; print(json.dumps([build_jobs.office(t) for t in json.load(sys.stdin)]))', ['Clinical Nurse_Care Coordinator', 'Data Analyst_Marketing']);
+  assert.deepStrictEqual(got.map(Boolean), [false, true]);
 });

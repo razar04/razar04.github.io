@@ -255,7 +255,22 @@ const AGENCIES = new Set(['24 seven', 'actalent', 'addison group', 'adecco', 'ad
   'sparks group', 'spencer stuart', 'stanley reid', 'stanton chase', 'sthree', 'sustainable talent', 'system one', 'talentburst', 'talentpluto', 'tandym group',
   'teksystems', 'tenth revolution group', 'the judge group', 'the panther group', 'true search', 'trueblue', 'us tech solutions', 'vaco', 'vaco by highspring',
   'volarify', 'washington frank', 'waypoint human capital', 'weekday ai', 'winston resources', 'wittkieffer', 'workbridge associates', 'yoh', 'zachary piper',
-  'zachary piper solutions', 'zipstaff', 'zrg partners']);
+  'zachary piper solutions', 'zipstaff', 'zrg partners',
+  /* found on 30 December 2026 by their own ads, most of which are for "our client" */
+  '512financial', 'ac lion', 'accel talent group', 'amicus talent group', 'atomic hr', 'avomind', 'axiom path', 'axiom talent platform', 'be group',
+  'beacon talent', 'benaiah consulting group', 'bizfirst', 'blackridgetalentgroup com', 'blend360', 'brains workgroup', 'bright path professionals',
+  'calliere', 'career pathways consulting', 'career strategies', 'cni consulting', 'confisa international group', 'decision associates',
+  'djs resources', 'elitebrain', 'emergent software', 'engenious', 'eql tech', 'flourishesconsulting', 'focuskpi', 'ford agency', 'g a rogers',
+  'galaxy technology hires', 'hdj & associates', 'hhm talent', 'high bridge consulting', 'hire right', 'hireventure', 'hospitality confidential',
+  'huzzle', 'impact performance team', 'implement4', 'iworkforce solutions lp', 'j l nick & associates', 'kandor group', 'kenney and associates',
+  'latamcent', 'lavendo', 'limitless agency', 'mbr partners', 'meadows urquhart', 'medmatch', 'mirkin solutions your people operations people',
+  'mj3 partners', 'mthree', 'northhill technology', 'omg technology', 'onhires', 'optimize partners', 'outsource consulting services', 'paired',
+  'pavago', 'people culture talent', 'people solutions center', 'peoplelift', 'phillytech co', 'pragmatike', 'purple squirrel enterprises',
+  'rad hires', 'raydar', 'red envelope consulting', 'red frog solutions', 'res consultant group', 'samson rose', 'sandbox',
+  'select source solutions', 'signal and strand', 'sikat group', 'simon acres', 'sistema technologies', 'snipebridge', 'soho dragon', 'sole hire',
+  'sole solutions', 'soul equity solutions', 'sperton global as', 'stratum networks', 'symbiotic services', 'talentremedy', 'talentuch', 'tcwglobal',
+  'teckpert', 'the french agency', 'the rec hub', 'the worksphere', 'theater outsource', 'thestaffed', 'tomorrow hire', 'triquest', 'upward on',
+  'vds consulting group', 'weassist io', 'whitecollars', 'workana', 'zipdev']);
 const plainName = name => String(name).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim().replace(/(?: (?:inc|incorporated|corp|corporation|llc|ltd|limited|plc|us|usa))+$/, '');
 const agencies = new Map();
 function isAgency(company) {

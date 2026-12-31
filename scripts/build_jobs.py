@@ -143,6 +143,7 @@ def towns(title, cities):
 
 
 def office(title):
+    title = title.replace("_", " ")          # "Clinical Nurse_Care Coordinator"
     return bool(OFFICE_RX.search(title)) and not NOT_OFFICE_RX.search(title) and not NUMBERED_STORE.search(title)
 
 

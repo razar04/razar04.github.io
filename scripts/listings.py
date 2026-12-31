@@ -42,23 +42,36 @@ JOB_WORDS = re.compile(r"\b(staff (accountant|attorney|auditor|assistant|counsel
                        r"senior (living|care|center|services|housing)|head teller)\b")
 
 
-# at investment, global and custody banks and large asset managers, "Vice President" is a middle rank that most staff
-# reach within ten years or so. Regional banks, credit unions and insurers use it both ways, so they are not listed.
+# at investment, global and custody banks, large asset managers and the big insurers, "Vice President" is a middle rank
+# that most staff reach within ten years or so. Regional banks and credit unions use it both ways, so they are not listed.
 BANKS = re.compile(r"\b(jp ?morgan|j p morgan|citi|citigroup|state street|bny|goldman sachs|morgan stanley|mufg|blackrock|barclays|bmo|"
                    r"deutsche bank|rbc|royal bank of canada|mizuho|houlihan lokey|jefferies|cantor fitzgerald|wells fargo|bank of america|"
-                   r"guggenheim securities|moelis|william blair|pimco|alliancebernstein|icapital|blackstone|kkr|apollo global|ares management|"
+                   r"guggenheim (?:securities|investments)|moelis|william blair|pimco|alliancebernstein|icapital|blackstone|kkr|apollo global|ares management|"
                    r"natixis|cibc|rabobank|santander|sumitomo mitsui|smbc|ubs|hsbc|nomura|bnp paribas|societe generale|lazard|evercore|"
-                   r"neuberger berman|northern trust)\b")
-BANK_VP = re.compile(r"\b(?:(?:assistant|associate) )?vice president\b|\ba?vp\b")
+                   r"neuberger berman|northern trust|bbva|keybank|raymond james|voya|tiaa|nuveen|new york life|lpl financial|bain capital|"
+                   r"ameriprise|brookfield asset|blue owl|antares capital)\b|^(?:td|td bank|td securities|fidelity|fidelity investments)$")
+FINANCE = re.compile(r"\b(bank|bancorp|credit union|financial|insurance|securities|asset management|investments|mutual|life|capital group|morningstar|assurance|reinsurance)\b")
+BANK_VP = re.compile(r"\b(?:(?:assistant|associate|corporate) )?vice president(?: ii)?\b|\ba?vp\b")
+JUNIOR_VP = re.compile(r"\b(?:assistant|associate) (?:vice president|vp)\b|\bavp\b")
 # ranks above it, which stay "Director+"
 ABOVE_VP = re.compile(r"\b(director|head|chief(?! investment office)|svp|evp|(senior|sr\.?|executive|group|managing|regional|area|division|divisional) (vice president|vp))\b")
+# a bank's senior vice president who is named for their own work, and not for a group they run
+SENIOR_VP = re.compile(r"\b(?:senior|sr\.?) (?:vice president|vp)\b|\bsvp\b")
+OWN_WORK = re.compile(r"\b(engineer|developer|architect|analyst|scientist|attorney|counsel|auditor|product (?:manager|owner)|planner|consultant|trader|portfolio (?:monitoring|management))\b(?! manager)")
+STILL_ABOVE = re.compile(r"\b(director|head|chief|evp|executive|group|managing|regional|area)\b")
 
 
 def level(title, company=""):
     """A rough seniority, as a position in LEVELS. The company matters only for a bank's vice presidents."""
-    t = JOB_WORDS.sub(" ", title.lower())
-    if BANK_VP.search(t) and not ABOVE_VP.search(t) and BANKS.search(re.sub(r"[^a-z0-9]+", " ", company.lower())):
-        rest = level(BANK_VP.sub(" ", t))        # the job itself may say manager or lead
+    t = title.lower()
+    t = re.sub(r"(?<=\w)(\W+)office of the .*", r"\1", t)              # "Executive Assistant, Office of the Vice President"
+    t = JOB_WORDS.sub(" ", t)
+    firm = " ".join(re.sub(r"[^a-z0-9]+", " ", company.lower()).split())
+    bank = BANKS.search(firm)
+    if (bank and BANK_VP.search(t) and not ABOVE_VP.search(t)
+            or bank and SENIOR_VP.search(t) and OWN_WORK.search(t) and not STILL_ABOVE.search(t)
+            or FINANCE.search(firm) and JUNIOR_VP.search(t) and not ABOVE_VP.search(t)):
+        rest = level(BANK_VP.sub(" ", SENIOR_VP.sub(" ", t)))        # the job itself may say manager or lead
         return rest if rest in (0, 4, 5) else 3
     if re.search(r"\b(intern|internship|co-?op)\b", t):
         return 0
