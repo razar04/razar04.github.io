@@ -39,6 +39,7 @@ import people
 import places
 import roles
 import skills
+import stores
 import words
 
 URL = "https://storage.stapply.ai/jobs/v1/all.parquet"
@@ -155,7 +156,9 @@ def tidy(title):
     t = " ".join(t.replace("\ufffd", "-").split())
     t = re.sub(r"^\s*[\(\[](?:USA?|U\.S\.A?\.?)[\)\]]\s*[\-:|]?\s*", "", t)      # a country tag some hiring systems put first
     t = re.sub(r"\s*[\(\[]?\b(?:req(?:uisition)?|job)\s*(?:id|no\.?|number|#)?\s*[:#\-]?\s*[A-Z]{0,4}[\-_]?\d{3,}[\)\]]?", "", t, flags=re.I)
-    t = re.sub(r"\s*[\-\u2013\u2014|#:(\[]*\s*\b(?:JR|REQ|R)?[\-_]?\d{4,}[\)\]]?\s*$", "", t, flags=re.I)
+    t = re.sub(r"\s*[(\[][^()\[\]]*(?:#|\bno\b|\bid\b)[^()\[\]]*\d{3,}[)\]]\s*$", "", t, flags=re.I)          # "(PC #: 35552)"
+    cut = re.sub(r"\s*[\-\u2013\u2014|#:(\[]*\s*\b(?:JR|REQ|R)?[\-_]?(?!20[2-3]\d\b)\d{4,}[\)\]]?\s*$", "", t, flags=re.I)
+    t = cut if cut.count("(") <= cut.count(")") or t.count("(") > t.count(")") else t          # "(Summer 2027)" and "(IATF 16949)" stay whole
     t = t.strip(" -\u2013\u2014|*\u2022:,/#")
     if t == t.upper() and len(t) > 6:
         t = " ".join(w if len(w) <= 3 or re.search(r"\d|&", w) else w.capitalize() for w in t.split())
@@ -202,13 +205,16 @@ AFTER_NAME = re.compile(r"(?i)(?:\s+[-\u2013|]\s+(?:(?:global|internal|corporate
                         r"|candidate portal|job openings))!?$")
 
 
+FOR_YEARS = re.compile(r"(?i)^for (?:nearly|almost|over|more than) \d+ years?,? +")      # "For nearly 160 years, PNC"
+# one employer that posts each department's jobs under its own name
+DEPARTMENT = re.compile(r"^(Charlie Health) (?:Behavioral Health Operations|Engineering, Product & Design|Clinical|Strategy & Operations|Outreach)$")
 LEFTOVERS = {"internal", "external", "corporate", "global", "the", "our"}       # not an employer on its own
 
 
 def employer(name):
     """The employer's name without a web page's own words. A name left empty, or as one filler word, is kept as given."""
     name = " ".join((name or "").replace("~", "-").split())          # the page puts "~" between the employers of one search
-    short = ADDRESS.sub("", name)
+    short = DEPARTMENT.sub(r"\1", FOR_YEARS.sub("", ADDRESS.sub("", name)))
     if RAN_ON.search(short):
         short = re.sub(r" offers? .*$", "", RAN_ON.sub("", short))
     short = AFTER_NAME.sub("", SITE_NOTE.sub("", BEFORE_NAME.sub("", short)))
@@ -241,7 +247,7 @@ def collect(records, cities, today):
     found, where_of = {}, {}
     for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text in records:
         company, title = employer(company), tidy(title or "")
-        if system in SKIP_SOURCES or not company or not title or not office(title) or not (url or "").startswith(("https://", "http://")):
+        if system in SKIP_SOURCES or not company or not title or not office(title) or stores.floor(title, company) or not (url or "").startswith(("https://", "http://")):
             continue
         try:
             age = (today - dt.date.fromisoformat((posted or "")[:10])).days
@@ -298,7 +304,57 @@ def collect(records, cities, today):
         found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only, people.read(said))
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
-    return sorted((ad._replace(company=names[plain(ad.company)]) for ad in found.values()), key=lambda a: (a.age, zlib.crc32(a.url.encode())))
+    kept = stores.branches([ad._replace(company=names[plain(ad.company)]) for ad in found.values()], roles.norm)
+    return sorted(kept, key=lambda a: (a.age, zlib.crc32(a.url.encode())))
+
+
+APART = {("mercy", "mercy health")}          # two hospital groups, though one lists many of the other's jobs
+NOT_A_NAME = re.compile(r"(?i)\(|linkedin|\bboard$|referrals?$|recruiting$|careers?$|\bn\.?a\.?$")
+
+
+def joined(ads):
+    """One employer listed twice under two forms of its name, "Micron" and "Micron Technology", made one.
+
+    Two names are one employer when one is the start of the other and enough of the smaller one's jobs (same title, same place)
+    are under both. "Delta" and "Delta Dental" share hardly any, so they stay two. Where the lists are much the same, or the
+    longer name only adds a note in brackets, all the ads get one name; otherwise only the repeated ads go.
+    Returns (ads, {name no longer used: the name its ads are under})."""
+    size, same, shared = collections.Counter(ad.company for ad in ads), collections.defaultdict(lambda: collections.defaultdict(list)), collections.defaultdict(list)
+    for ad in ads:
+        same[roles.norm(ad.title), ad.place][ad.company].append(ad)
+    for found in same.values():
+        if 1 < len(found) < 40:
+            for a, b in itertools.combinations(sorted(found), 2):
+                short, long = sorted((a, b), key=lambda name: len(plain(name)))
+                if plain(short) and plain(long).startswith(plain(short) + " ") and (plain(short), plain(long)) not in APART:
+                    shared[short, long].append(found)
+    drop, now = set(), {}
+    for (short, long), jobs in shared.items():
+        less, more = sorted((short, long), key=lambda name: (size[name], name))
+        part = len(jobs) / size[less]
+        if len(jobs) < 2 or part < .3:
+            continue
+        note = bool(NOT_A_NAME.search(long))
+        if note or part >= .4 and size[less] >= size[more] * .6:
+            old, new = (long, short) if note else (short, long)
+            now[old] = new
+        else:
+            drop.update(id(ad) for found in jobs for ad in found[less])
+    for old in now:                       # a name that was itself joined to another
+        while now[old] in now and now[now[old]] != old:
+            now[old] = now[now[old]]
+    kept = {}
+    for ad in ads:
+        if id(ad) not in drop:
+            ad = ad._replace(company=now.get(ad.company, ad.company))
+            key = (ad.company, roles.norm(ad.title), ad.place, ad.states, ad.remote, ad.only)
+            was = kept.get(key)
+            if not was or (ad.age, not (ad.low or ad.high)) < (was.age, not (was.low or was.high)):
+                kept[key] = ad
+    left = {ad.company for ad in kept.values()}
+    gone = {name for name in size if name not in left and name not in now}        # every one of its ads was a repeat
+    now.update({less: more for (a, b) in shared for less, more in [sorted((a, b), key=lambda name: (size[name], name))] if less in gone})
+    return sorted(kept.values(), key=lambda a: (a.age, zlib.crc32(a.url.encode()))), now
 
 
 def reach(a):
@@ -596,11 +652,12 @@ def main(argv=None):
             print(f"downloaded {size / 1e6:.0f} MB in {time.time() - started:.0f}s", flush=True)
         started = time.time()
         cities, records = read(columns, args.today)
-        ads = collect(records, cities, args.today)
-        print(f"read {len(ads):,} ads in {time.time() - started:.0f}s", flush=True)
+        ads, renamed = joined(collect(records, cities, args.today))
+        print(f"read {len(ads):,} ads in {time.time() - started:.0f}s; {len(renamed)} employers were listed under two names", flush=True)
         undated = dateless(columns)
 
     files = index(ads, args.today, undated=undated)
+    files["meta.json"]["renamed"] = renamed
     check(ads, files, previous)
     before, now = OUT / "firms.json", files["firms.json"]["majors"]
     gone = coverage.lost(json.loads(before.read_text(encoding="utf-8"))["majors"] if before.exists() else None, now)

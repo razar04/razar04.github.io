@@ -4,7 +4,8 @@ window.createSearch = options => {
 'use strict';
 const { meta, roles, today } = options;
 const SHORT = { mgr: 'manager', swe: 'software engineer', bizops: 'business operations', revops: 'revenue operations', mktg: 'marketing',
-  engr: 'engineer', dir: 'director', asst: 'assistant', coord: 'coordinator' };
+  engr: 'engineer', dir: 'director', asst: 'assistant', coord: 'coordinator',
+  vp: 'vice president', svp: 'senior vice president', evp: 'executive vice president', avp: 'assistant vice president' };
 const PLURAL = Object.fromEntries(['engineer', 'manager', 'analyst', 'developer', 'specialist', 'architect', 'consultant', 'coordinator',
   'designer', 'director', 'scientist', 'planner', 'recruiter', 'accountant', 'representative', 'solution', 'service'].map(w => [w + 's', w]));
 const SKIP = new Set('a an and at for in of on or the to with i ii iii iv v vi senior junior remote hybrid onsite full time part us usa new &'.split(' '));
@@ -63,8 +64,8 @@ const SHORTEN = [[/\bmergers (?:and|&) acquisitions\b/i, 'M&A'], [/\bresearch (?
 function parse(query) {
   const typed = SHORTEN.reduce((t, [from, to]) => t.replace(from, to), String(query || '').trim());
   const level = levelTyped(typed), core = level && level !== 'intern' ? coreTitle(typed) : typed;
-  const all = words(core);
-  const role = typed ? roles.clear(typed) || (core !== typed ? roles.clear(core) : null) : null;
+  const all = words(core), job = core !== typed ? core : / (?:[sea]?vp|vice president) /.test(roles.norm(typed)) ? coreTitle(typed) : typed;
+  const role = typed ? roles.clear(typed) || (job !== typed ? roles.clear(job) : null) : null;
   /* a role's job titles never hold its notJob words, so a search that types one is a search by words */
   if (role && meta.roles[role.id] && !(role.notJob || []).some(w => roles.norm(typed).includes(` ${w} `))) {
     const own = new Set([role.name, ...role.titles].flatMap(words));
@@ -93,15 +94,13 @@ function together(list) {
 const atFirms = name => ({ kind: 'firm', query: '', core: '', name, role: null, extra: [], words: [], level: null, choices: [] });
 /* the level the list is filtered to: one picked from the list, else the one typed, else all */
 const levelOf = (picked, parsed) => picked || (parsed && parsed.level) || 'any';
-/* a vice president by title. At big banks that is a middle rank (scripts/listings.py), so those ads sit under "Senior and
-   lead"; someone who types "Vice President" still wants them. */
-const VP = / (vp|avp|vice president) /;
-const saysVP = typed => VP.test(roles.norm(typed || ''));
 /* the level filter that fits what was typed, or null. "Manager" alone is usually the job itself, not a level. */
 function levelTyped(typed) {
   const t = roles.norm(typed).replace(JOB_WORDS, ' ');
   if (/ (intern|internship) /.test(t)) return 'intern';
-  if (/ (director|head|vp|vice president) /.test(t)) return 'director';
+  /* a vice president is a director's boss at one firm and a mid-career banker at another, so typing it picks no level */
+  if (/ (?:[sea]?vp|vice president) /.test(t)) return null;
+  if (/ (director|head) /.test(t)) return 'director';
   if (/ (senior|staff|principal|lead) /.test(t)) {
     return / manager /.test(t) && !/ (account|program|project|product|community|office|case) manager /.test(t) ? 'manager' : 'senior';
   }
@@ -217,11 +216,12 @@ function spelled(title) {
 /* How close a job title is to the one typed: 0 has its words and the rank typed with them ("senior"), 1 has the
    words without that rank, 2 is another title the role takes in (a data scientist under "product analyst"). */
 const RANKS = [['senior', / senior /], ['junior', / junior /], ['associate', / associate /], ['entry', / entry /], ['lead', / lead /], ['principal', / principal /], ['staff', / staff /],
-  ['director', / director /], ['vp', / (vp|vice president) /], ['head', / head /], ['manager', / manager /]];
+  ['director', / director /], ['vp', / (?:[sea]?vp|vice president) /], ['svp', / (?:svp|senior vice president) /], ['avp', / (?:avp|assistant vice president) /], ['head', / head /], ['manager', / manager /]];
 const NOT_CORE = new Set('lead principal staff director vp vice president head chief associate entry level mid intern internship'.split(' '));
 /* a role's own name that is not one of its titles ("Writing & Content") asks for the whole role */
 const wholeRole = parsed => !!parsed.role && roles.norm(parsed.query) === roles.norm(parsed.role.name)
   && !parsed.role.titles.some(t => roles.norm(t) === roles.norm(parsed.role.name));
+const HELPER = / (?:executive|administrative|admin|personal) (?:assistant|secretary) /;
 function closeness(parsed) {
   if (parsed.kind === 'firm') return () => 0;
   if (parsed.multi) { const each = parsed.multi.map(closeness); return title => Math.min(...each.map(close => close(title))); }
@@ -233,10 +233,12 @@ function closeness(parsed) {
   const short = parsed.role && (parsed.role.short || []).includes(spelled(parsed.core || parsed.query).trim());
   const long = typed.includes(' sdr ') ? REP : [];
   const own = short ? role : (parsed.role ? x => x : ofLanguage)(words(typed)).filter(w => !long.includes(w) && (job.has(w) || (!NOT_CORE.has(w) && !ranks.some(([rank]) => rank === w))));
+  /* an assistant to a vice president is not one */
+  const rules = ranks.some(([w]) => ['director', 'vp', 'head', 'manager'].includes(w)) && !/ (assistant|secretary) /.test(typed);
   const together = / lead generation /.test(typed);        // one job, not "market lead, demand generation"
   return title => {
     const text = spelled(title), have = words(text);
-    if (!own.every(w => have.includes(w)) || (together && !/ lead generation /.test(text))) return 2;
+    if (!own.every(w => have.includes(w)) || (together && !/ lead generation /.test(text)) || (rules && HELPER.test(text))) return 2;
     return ranks.every(([, re]) => re.test(text)) ? 0 : 1;
   };
 }
@@ -296,8 +298,8 @@ function isAgency(company) {
   return out;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, vp, companies, skills, withRemote, noAgencies, noTeams}. where and level: one or
-   several. companies: names, any of them. skills: numbers, all of them. vp: "vice president" was typed. pay: an ad passes when its range
+/* filters: {where, days, pay, floor, unlisted, level, companies, skills, withRemote, noAgencies, noTeams}. where and level: one or
+   several. companies: names, any of them. skills: numbers, all of them. pay: an ad passes when its range
    reaches that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
   const levels = levelsIn(f.level), places = f.where.split(','), firms = f.companies && f.companies.length ? new Set(f.companies) : null, skills = f.skills || NONE;
@@ -307,7 +309,7 @@ function filter(list, f) {
   return list.filter(a => {
     if (!inPlace(a)) return false;
     if (a.age > f.days) return false;
-    if (levels ? !levels.includes(a.level) && !(f.vp && a.level && saysVP(a.title)) : a.level === 0) return false;    // internships only when asked for
+    if (levels ? !levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
     if (firms && !firms.has(a.company)) return false;
     if (skills.length && !skills.every(n => a.skills.includes(n))) return false;
     if (f.noAgencies && isAgency(a.company)) return false;
@@ -657,7 +659,7 @@ function nearFirms(rows, typed, limit = 5) {
 
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), saysVP, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+return { together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
   isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 

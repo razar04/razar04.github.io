@@ -4,7 +4,8 @@ import roles
 
 # short forms written in full, after roles.norm has already handled sr, jr, ops and the like
 SHORT = {"mgr": "manager", "swe": "software engineer", "bizops": "business operations", "revops": "revenue operations",
-         "mktg": "marketing", "engr": "engineer", "dir": "director", "asst": "assistant", "coord": "coordinator"}
+         "mktg": "marketing", "engr": "engineer", "dir": "director", "asst": "assistant", "coord": "coordinator",
+         "vp": "vice president", "svp": "senior vice president", "evp": "executive vice president", "avp": "assistant vice president"}
 # only plurals of job words: "operations", "sales" and "systems" are not plurals of anything someone would type
 PLURAL = {w + "s": w for w in ("engineer", "manager", "analyst", "developer", "specialist", "architect", "consultant", "coordinator",
                                "designer", "director", "scientist", "planner", "recruiter", "accountant", "representative", "solution", "service")}

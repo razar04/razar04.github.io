@@ -419,7 +419,6 @@ McKesson
 McKinsey
 Medtronic
 Mercedes-Benz
-Merck
 Merck & Co.
 Meta
 MetLife
@@ -617,7 +616,6 @@ Texas Instruments
 Textron
 The Hartford
 The New York Times
-Thermo Fisher
 Thermo Fisher Scientific
 TIAA
 TikTok

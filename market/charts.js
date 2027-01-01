@@ -84,7 +84,7 @@ function map({ counts, names, chosen }) {
   const shade = n => (!n ? 0 : Math.max(1, Math.ceil(Math.sqrt(n / most) * 5)));
   const short = n => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
   return `<div class="map">${Object.entries(TILES).map(([code, [c, r]]) => `<button type="button" class="tile s${shade(counts[code])}${code === chosen ? ' chosen' : ''}" style="grid-column:${c + 1};grid-row:${r + 1}"
-    data-state="${code}" aria-pressed="${code === chosen}" aria-label="${esc(names[code])}: ${counts[code] || 0} jobs"><b>${code.toUpperCase()}</b><span>${short(counts[code] || 0)}</span></button>`).join('')}</div>`;
+    data-state="${code}" aria-pressed="${code === chosen}" aria-label="${esc(names[code])}: ${counts[code] || 0} ${counts[code] === 1 ? 'job' : 'jobs'}"><b>${code.toUpperCase()}</b><span>${short(counts[code] || 0)}</span></button>`).join('')}</div>`;
 }
 
 return { line, months, map, listen, esc, monthYear, MONTHS };

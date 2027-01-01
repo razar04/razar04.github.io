@@ -19,7 +19,8 @@ test('the rank typed in front of a title sets the level, and the job is searched
   assert.deepStrictEqual(got('Senior Manager Business Operations'), ['manager', 'Business Operations', 'business-operations']);
   assert.deepStrictEqual(got('Sr. Product Analyst'), ['senior', 'Product Analyst', 'product-analyst']);
   assert.deepStrictEqual(got('Director of Product'), ['director', 'Product', 'product-manager']);
-  assert.deepStrictEqual(got('VP Marketing'), ['director', 'Marketing', 'marketing']);
+  assert.deepStrictEqual(got('VP Marketing'), [null, 'VP Marketing', 'vice president marketing'], 'a vice president is no one level');
+  assert.deepStrictEqual(got('Vice President'), [null, 'Vice President', 'vice president']);
   assert.deepStrictEqual(got('Senior Manager of Treasury'), ['manager', 'Treasury', 'treasury']);
   assert.deepStrictEqual(got('Associate Director, Marketing'), ['director', 'Marketing', 'marketing']);
   /* here the word is part of the job's name */
@@ -257,12 +258,17 @@ test('a vice president at a big bank is a middle rank, and everywhere else is st
   assert.deepStrictEqual(got, cases.map(c => c[2]));
 });
 
-test('typing "Vice President" still finds the bank ones, and picking "Director and up" leaves them out', () => {
-  const list = ads(row('Vice President, Marketing', 'Citi', 3), row('VP Marketing', 'Humana', 6), row('Senior Marketing Analyst', 'Citi', 3));
-  const titles = f => S.filter(list, { where: 'all', days: 30, pay: 0, ...f }).map(a => a.title);
-  assert.deepStrictEqual(titles({ level: 'director', vp: S.saysVP('VP Marketing') }), ['Vice President, Marketing', 'VP Marketing']);
-  assert.deepStrictEqual(titles({ level: 'director' }), ['VP Marketing']);
-  assert.deepStrictEqual(titles({ level: 'senior' }), ['Vice President, Marketing', 'Senior Marketing Analyst']);
+test('typing "Vice President" finds every one, at any level, and never their assistants', () => {
+  const list = ads(row('Vice President, Marketing', 'Citi', 3), row('VP Marketing', 'Humana', 6), row('AVP, Marketing Operations', 'State Street', 2), row('Senior Marketing Analyst', 'Citi', 3),
+    row('Executive Assistant to the Vice President, Marketing', 'Humana', 2), row('Director of Marketing', 'Acme', 6));
+  const found = (q, level) => { const p = S.parse(q), takes = S.counts(p, !!level); return S.filter(list, { where: 'all', days: 30, pay: 0, level: level || S.levelOf('', p) }).filter(a => takes(a.title)).map(a => a.title); };
+  assert.deepStrictEqual(found('Vice President'), ['Vice President, Marketing', 'VP Marketing', 'AVP, Marketing Operations']);
+  assert.deepStrictEqual(found('VP Marketing'), ['Vice President, Marketing', 'VP Marketing', 'AVP, Marketing Operations']);
+  assert.deepStrictEqual(found('AVP Marketing'), ['AVP, Marketing Operations']);
+  assert.deepStrictEqual(S.words('VP, Sales'), S.words('Vice President, Sales'));
+  assert.deepStrictEqual(found('VP Marketing', 'director'), ['VP Marketing', 'Director of Marketing'], 'a level picked from the list stands in for the rank');
+  assert.ok(found('Director of Marketing').every(t => !/Assistant/.test(t)));
+  assert.strictEqual(S.closeness(S.parse('Executive Assistant to the Vice President'))('Executive Assistant to the Vice President, Marketing'), 0, 'unless an assistant was asked for');
 });
 
 test('an ad manages people, or has no direct reports, only when its own words say so', () => {

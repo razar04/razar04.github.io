@@ -1,4 +1,5 @@
 """The job builder: which ads are kept, how places and pay read, and which files are written. Run by build_jobs.test.js."""
+import collections
 import datetime as dt
 import json
 import sys
@@ -212,4 +213,36 @@ except ValueError as error:
     assert "stopped updating" in str(error), error
 else:
     raise AssertionError("a dataset with nothing new for ten days passed")
+
+# Front-line jobs whose titles sound like office ones go; the same shop's head office, and the same title at an office, stay.
+import stores  # noqa: E402
+OUT = [("Customer Service Representative", "Domino's"), ("General Manager(01962) - 130 Gateway Dr", "Domino's"), ("Delivery Expert", "Domino's"), ("Customer Service Representative 3897 - 8957 International Dr", "Domino's"), ("Junior Operating Partner(06334) - 1153 Bergen Pkwy", "Domino's"), ("Customer Service Representative", "Circle K"),
+       ("Parts Specialist", "O'Reilly Auto Parts"), ("Inventory Specialist", "Walgreens"), ("Catering Lead", "Panera Bread"), ("Operations Manager", "CVS Health"), ("Sales Advisor - Green Hills", "Warby Parker"),
+       ("Certified Occupational Therapy Assistant (COTA)", "Ensign Services"), ("Personal Trainer", "Onelife Fitness"), ("Resident Assistant", "Aldersly"), ("Team Lead - Hunting (Full Time)", "Bass Pro Shops")]
+KEEP = [("Customer Service Representative", "Progressive"), ("General Manager", "Turner Construction"), ("Senior Manager - Offensive Security Operations", "CVS Health"), ("Customer Service Representative", "CVS Health"),
+        ("Instructional Designer", "Home Depot"), ("Manager, Finance", "Walmart"), ("Manager, Process Improvement", "Walmart"), ("Senior Software Engineer", "Domino's"), ("Director, Store Operations", "Target"),
+        ("OTA Platform Engineer", "Rivian"), ("Operations Manager", "Amazon"), ("Operating Partner", "General Atlantic"), ("Summer 2027 Intern: Field Supply Chain - Area Manager", "Walmart"), ("Target Account Manager", "Salesforce"), ("Sales Representative", "Gap Inc. Consulting"), ("Product Manager, Parts", "AutoZone")]
+for title, company in OUT:
+    assert stores.floor(title, company), f"kept: {title} at {company}"
+for title, company in KEEP:
+    assert not stores.floor(title, company), f"lost: {title} at {company}"
+(base,) = collect(record("Product Manager"))
+many = [ad._replace(company=company, title="General Manager", place=f"Town {i}, NJ") for company in ("Marco's Pizza - MPUT", "Turner Construction") for i, ad in enumerate([base] * 9)]
+assert {ad.company for ad in stores.branches(many, roles.norm)} == {"Turner Construction"}, "one general manager per pizza shop is not an office job"
+
+# One employer under two names becomes one, and its old name still leads to it; two that only sound alike stay two.
+def posts(company, titles, **more):
+    return [base._replace(company=company, title=t, url=f"https://example.com/{company}/{t}", **more) for t in titles]
+jobs = [f"Analyst {c}" for c in "ABCDEFGHIJ"]
+both, renamed = build_jobs.joined(posts("Micron", jobs) + posts("Micron Technology", jobs[:9] + ["Buyer"]) + posts("Delta", jobs) + posts("Delta Dental", jobs[:1] + [f"Actuary {c}" for c in "ABCDEFGHI"])
+                                  + posts("U.S. Bank", jobs) + posts("U.S. Bank (Elavon Careers)", jobs[:3]))
+size = collections.Counter(ad.company for ad in both)
+assert size == {"Micron Technology": 11, "Delta": 10, "Delta Dental": 10, "U.S. Bank": 10}, size
+assert renamed == {"Micron": "Micron Technology", "U.S. Bank (Elavon Careers)": "U.S. Bank"}, renamed
+
+# Titles keep a year or a standard in brackets whole, and lose a requisition number; names lose a slogan.
+for given, want in (("Finance Intern (Summer 2027)", "Finance Intern (Summer 2027)"), ("Quality Manager (IATF 16949)", "Quality Manager (IATF 16949)"), ("Data Analyst (12345)", "Data Analyst"),
+                    ("Data Analyst - 104512", "Data Analyst"), ("Account Manager (PC #: 35552)", "Account Manager")):
+    assert build_jobs.tidy(given) == want, (given, build_jobs.tidy(given))
+assert build_jobs.employer("For nearly 160 years, PNC") == "PNC" and build_jobs.employer("Charlie Health Clinical") == "Charlie Health"
 print("ok")
