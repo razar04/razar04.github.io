@@ -82,6 +82,15 @@ function parse(query) {
   const choices = typed ? roles.find(core).filter(x => x.exact || (x.role.short || []).includes(short)).map(x => x.role).filter(r => meta.roles[r.id]).slice(0, 3) : [];
   return { kind: 'words', query: typed, core, name: typed, words: ofLanguage(all), extra: [], level, choices, ambiguous: choices.length > 1 && short.length <= 3 };
 }
+/* Several titles searched at once: an ad counts when any one of them takes it. A rank typed in every title is the level;
+   typed in some, it stays part of those titles. */
+function together(list) {
+  if (list.length < 2) return list[0];
+  const level = list.every(p => p.level === list[0].level) ? list[0].level : null, said = list.map(p => p.core);
+  return { kind: 'many', multi: list, query: list.map(p => p.query).join(' or '), core: said.join(' or '), name: list.map(p => p.name).join(' or '), role: null, extra: [], words: [], level, choices: [] };
+}
+/* every job at one or more employers, whatever the title */
+const atFirms = name => ({ kind: 'firm', query: '', core: '', name, role: null, extra: [], words: [], level: null, choices: [] });
 /* the level the list is filtered to: one picked from the list, else the one typed, else all */
 const levelOf = (picked, parsed) => picked || (parsed && parsed.level) || 'any';
 /* a vice president by title. At big banks that is a middle rank (scripts/listings.py), so those ads sit under "Senior and
@@ -102,7 +111,7 @@ function levelTyped(typed) {
   return / ii | i $/.test(t) ? 'mid' : null;
 }
 
-/* which files hold the ads for a search. where: "all", "remote" or a state code. */
+/* which files hold the ads for a search. where: "all", or "remote" and state codes, one or several: "ny,nj,remote". */
 function plan(parsed, where) {
   if (parsed.ambiguous) return { files: [], need: [], dropped: [], partial: false };
   if (parsed.kind === 'role') return { files: [`r/${parsed.role.id}.json`], need: parsed.extra, dropped: [], partial: false };
@@ -123,7 +132,7 @@ function plan(parsed, where) {
   }
   const dir = `w/${fileName(key)}`, summary = `${dir}/summary.json`;
   if (where === 'remote') return { files: [`${dir}/remote.json`], need, dropped, partial: false, summary };
-  if (where !== 'all') return { files: [`${dir}/${where}.json`, `${dir}/remote.json`], need, dropped, partial: false, summary };
+  if (where !== 'all') return { files: [...where.split(',').filter(w => w !== 'remote').map(w => `${dir}/${w}.json`), `${dir}/remote.json`], need, dropped, partial: false, summary };
   return { files: [summary], need, dropped, partial: true };
 }
 
@@ -184,6 +193,9 @@ const LEVEL_GROUPS = [
 ];
 const top = a => a.high || a.low;
 
+/* one level or several, "senior,manager", as the numbers the ads carry; null for all */
+const levelsIn = id => { const picked = LEVEL_GROUPS.filter(g => g.levels && String(id).split(',').includes(g.id)); return picked.length ? picked.flatMap(g => g.levels) : null; };
+
 /* spellings of one title, so "FP&A" also counts "Financial Planning & Analysis" */
 const SAME = [[/ financial planning (?:& )?(?:analysis|analytics) /g, ' fp&a '],
   [/ (?:hrbp|human resources? business partner|people business partner|people partner) /g, ' hr business partner '],
@@ -211,6 +223,8 @@ const NOT_CORE = new Set('lead principal staff director vp vice president head c
 const wholeRole = parsed => !!parsed.role && roles.norm(parsed.query) === roles.norm(parsed.role.name)
   && !parsed.role.titles.some(t => roles.norm(t) === roles.norm(parsed.role.name));
 function closeness(parsed) {
+  if (parsed.kind === 'firm') return () => 0;
+  if (parsed.multi) { const each = parsed.multi.map(closeness); return title => Math.min(...each.map(close => close(title))); }
   if (wholeRole(parsed)) return () => 0;
   const typed = spelled(parsed.query), job = inJobWords(typed);    // in "staff attorney" the rank word is the job
   const role = parsed.role ? [...words(parsed.role.name), ...parsed.extra] : [];
@@ -282,16 +296,20 @@ function isAgency(company) {
   return out;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, vp, company, withRemote, noAgencies, noTeams}. vp: "vice president" was typed. pay: an ad passes when its range
+/* filters: {where, days, pay, floor, unlisted, level, vp, companies, skills, withRemote, noAgencies, noTeams}. where and level: one or
+   several. companies: names, any of them. skills: numbers, all of them. vp: "vice president" was typed. pay: an ad passes when its range
    reaches that figure, or with floor when the whole range starts there. */
 function filter(list, f) {
-  const group = LEVEL_GROUPS.find(g => g.id === f.level) || LEVEL_GROUPS[0];
+  const levels = levelsIn(f.level), places = f.where.split(','), firms = f.companies && f.companies.length ? new Set(f.companies) : null, skills = f.skills || NONE;
+  const states = places.filter(w => w !== 'remote'), anywhere = f.where === 'all', remoteToo = places.includes('remote');
+  const inPlace = a => anywhere || (remoteToo && a.remote) || states.some(w => a.states.includes(w)
+    || (f.withRemote && a.remote && !a.states.length && (!a.only || a.only.includes(w))));
   return list.filter(a => {
-    if (f.where === 'remote') { if (!a.remote) return false; }
-    else if (f.where !== 'all' && !(a.states.includes(f.where) || (f.withRemote && a.remote && !a.states.length && (!a.only || a.only.includes(f.where))))) return false;
+    if (!inPlace(a)) return false;
     if (a.age > f.days) return false;
-    if (group.levels ? !group.levels.includes(a.level) && !(f.vp && a.level && saysVP(a.title)) : a.level === 0) return false;    // internships only when asked for
-    if (f.company && a.company !== f.company) return false;
+    if (levels ? !levels.includes(a.level) && !(f.vp && a.level && saysVP(a.title)) : a.level === 0) return false;    // internships only when asked for
+    if (firms && !firms.has(a.company)) return false;
+    if (skills.length && !skills.every(n => a.skills.includes(n))) return false;
     if (f.noAgencies && isAgency(a.company)) return false;
     if (f.noTeams && a.team === 1) return false;         // 1: the ad says the job manages people, 2: that it does not (scripts/people.py)
     if (f.pay && !((f.floor ? a.low : top(a)) >= f.pay || (f.unlisted && !top(a)))) return false;
@@ -385,6 +403,12 @@ function payStats(list) {
   const each = [...by.values()].map(v => middle(v.sort((x, y) => x - y), 0.5)).sort((x, y) => x - y);
   /* of: every employer in the list, whether or not its ads give pay */
   return { employers: by.size, of: new Set(list.map(a => a.company)).size, ads: used, p25: middle(each, 0.25), median: middle(each, 0.5), p75: middle(each, 0.75) };
+}
+
+/* what the picked employers' own ads list: the middle half of their ranges' middles, one figure per job */
+function firmPay(cards) {
+  const mids = cards.filter(c => c.low && c.high).map(c => (c.low + c.high) / 2).sort((a, b) => a - b);
+  return mids.length < 3 ? null : { n: mids.length, of: cards.length, p25: middle(mids, .25), median: middle(mids, .5), p75: middle(mids, .75) };
 }
 
 function companies(cards, limit = 15) {
@@ -572,8 +596,8 @@ function skillOrder(cards, ids, core) {
    one, an employer's own ad comes before a staffing firm's, then a title holding the typed words as typed before one
    that only has them all. */
 function bestOrder(cards, parsed) {
-  const typed = spelled(parsed.core || parsed.query).trim();
-  const behind = c => (isAgency(c.company) ? 2 : 0) + (spelled(c.title).includes(` ${typed} `) ? 0 : 1);
+  const typed = (parsed.multi || [parsed]).map(p => spelled(p.core || p.query).trim());
+  const behind = c => (isAgency(c.company) ? 2 : 0) + (typed.some(t => !t || spelled(c.title).includes(` ${t} `)) ? 0 : 1);
   return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: behind(card) }))
     .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
 }
@@ -598,9 +622,42 @@ function paired(cards, ids, limit = 5) {
   return [...by].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, limit).map(([n, jobs]) => ({ id: SKILLS[n].id, name: SKILLS[n].name, jobs }));
 }
 
+/* ---------- employers ---------- */
+const FILLER = new Set(['the', 'of', 'and', 'for', 'group', 'company', 'co']);
+/* the file with an employer's ads, the same as scripts/build_jobs.py works out */
+const firmFile = name => `e/${parseInt(stamp(name), 16) % meta.firm_files}.json`;
+/* the file of names that may hold the one typed, by its first telling word; null when no employer starts that way */
+function firmNames(typed) {
+  const word = plainName(typed).split(' ').find(w => w.length > 1 && !FILLER.has(w));
+  const start = word && fileName(word.slice(0, 2));
+  return start && (meta.firms || []).includes(start) ? `c/${start}.json` : null;
+}
+/* "JP Morgan" and "JPMorgan Chase": the same start once the spaces are gone */
+const joined = (plain, want) => { const a = plain.replace(/ /g, ''), b = want.replace(/ /g, ''); return b.length > 3 && want.trim().includes(' ') && a.startsWith(b); };
+/* rows: [[name, jobs]]. Those with every word typed, the ones that start with it first, then the largest. */
+function findFirms(rows, typed, limit = 6) {
+  const want = plainName(typed), parts = want.split(' ').filter(Boolean);
+  if (!parts.length) return [];
+  return rows.map(([name, n]) => ({ name, n, plain: plainName(name) })).filter(f => { const own = f.plain.split(' '); return parts.every(p => own.some(w => w.startsWith(p))) || joined(f.plain, want); })
+    .sort((a, b) => (b.plain === want) - (a.plain === want) || b.plain.startsWith(want) - a.plain.startsWith(want) || b.n - a.n).slice(0, limit);
+}
+/* The employer that was typed as if it were a job title ("Fidelity"), or null: its whole name, and no more job titles
+   with those words than it has jobs, so a title that is also somebody's firm stays a title. */
+function firmTyped(rows, typed) {
+  const want = plainName(typed), hit = rows.find(([name]) => plainName(name) === want);
+  if (!hit || parse(typed).kind !== 'words') return null;
+  return Math.min(...words(typed).map(w => (hasFile(w) ? meta.words[w] : 0)), Infinity) < hit[1] ? hit[0] : null;
+}
+/* near misses: "Fidelity Investments" when the ads say "Fidelity" */
+function nearFirms(rows, typed, limit = 5) {
+  const want = ` ${plainName(typed)} `, first = want.trim().split(' ').find(w => w.length > 1 && !FILLER.has(w));
+  return rows.map(([name, n]) => ({ name, n, plain: ` ${plainName(name)} ` })).filter(f => first && (want.startsWith(f.plain) || f.plain.startsWith(` ${first} `) || joined(f.plain, want)))
+    .sort((a, b) => joined(b.plain, want) - joined(a.plain, want) || want.startsWith(b.plain) - want.startsWith(a.plain) || b.n - a.n).slice(0, limit);
+}
+
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { saysVP, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+return { together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), saysVP, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
   isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 

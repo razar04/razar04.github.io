@@ -1,0 +1,707 @@
+# Large and well-known US employers the build looks for every day, one a line. After "=", other names the ads use,
+# separated by ";", and "not X" for an employer that only looks like it. Add any company here that someone expects to find (S&P 500 names: datasets/s-and-p-500-companies, PDDL).
+3M
+A. O. Smith = AO Smith Corporation
+Abbott
+AbbVie
+Accenture
+Adidas
+Adobe
+ADP = ADP Technology Services
+AECOM
+Affirm
+Aflac
+Agilent Technologies
+AIG = American International Group
+Air Products
+Airbnb
+Airtable
+Akamai Technologies
+Albemarle
+Aldi
+Align Technology
+Allegion
+Alliant Energy
+Allstate
+Ally = Ally Financial
+Altria = Altria Client Services, LLC.
+Amazon
+Amcor
+AMD
+Ameren
+American Electric Power
+American Express
+American Tower
+American Water Works
+Ameriprise Financial = Ameriprise
+Ametek
+Amgen
+Amphenol = Amphenol and its Affiliated Companies; Amphenol CIT; Amphenol RF
+Analog Devices
+Anduril = Anduril Industries
+Anthropic
+Aon
+Apollo Global Management
+Apple
+Applied Materials
+AppLovin
+Aptiv
+Arch Capital Group
+Archer Daniels Midland
+Ares Management
+Arista Networks
+Asana
+Ascension
+Assurant
+AstraZeneca
+AT&T
+Atlassian
+Atmos Energy
+Autodesk
+AutoZone
+Avery Dennison
+Axon Enterprise = Axon
+Bain
+Baker Hughes
+Ball
+Bank of America
+Barclays
+Battelle
+Baxter International
+Bayer
+BDO
+Bechtel
+Becton Dickinson = Becton, Dickinson and Company; BD
+Berkshire Hathaway = Berkshire Hathaway Energy; Berkshire Hathaway Specialty Insurance
+Best Buy
+Biogen
+Blackrock
+Blackstone
+Block
+Bloom Energy
+Bloomberg
+Blue Cross Blue Shield = Blue Cross Blue Shield Association; Blue Cross Blue Shield of Michigan; Blue Cross Blue Shield of Massachusetts
+BMO
+BMW
+BNP Paribas
+BNY
+Boehringer Ingelheim
+Boeing
+Booking Holdings
+Booz Allen Hamilton
+Bosch
+Boston Consulting Group
+Boston Scientific
+Box
+BP
+Brex
+Bridgewater = Bridgewater Associates
+Bristol Myers Squibb
+Broadcom
+Broadridge Financial Solutions = Broadridge
+Brown & Brown
+Brown–Forman
+Bunge
+BXP
+ByteDance
+C.H. Robinson
+CACI
+Cadence Design Systems = Cadence
+Camden Property Trust
+Canva
+Capgemini = CAPGEMINI SERVICE SAS
+Capital One
+Cardinal Health
+Cargill
+Carnival
+Carrier Global = Carrier
+Carvana
+Casey's
+Caterpillar = Cat (CaterpillarCareers)
+Cboe Global Markets = CBOE
+CBRE Group
+CDW
+Cencora
+Centene
+CenterPoint Energy = CenterPoint Energy Service Co., LLC
+CF Industries
+Charles River Laboratories
+Charles Schwab
+Cheniere Energy
+Chevron
+Chewy
+Chick-fil-A
+Chime = Chime Financial, Inc
+Chipotle Mexican Grill = Chipotle
+Chubb
+Church & Dwight
+Ciena
+Cigna
+Cincinnati Financial
+Cintas
+Cisco
+Citadel = not The Citadel
+Citi
+Citizens
+Cleveland Clinic
+Clorox
+Cloudflare
+CME Group
+CMS Energy
+Coca-Cola
+Cognizant
+Cohere
+Coherent Corp.
+Coinbase
+Colgate-Palmolive
+Columbia University
+Comcast
+Comfort Systems USA
+CommonSpirit Health
+Con Edison
+ConocoPhillips
+Constellation Brands
+Constellation Energy
+Copart
+Corning
+Corpay
+CoStar Group
+Costco = Costco IT; Costco Wholesale
+Cox
+CRH
+CrowdStrike
+Crowe
+Crown Castle
+CSX
+Cummins
+Cursor
+Cushman & Wakefield
+CVS Health
+D. E. Shaw
+D. R. Horton
+Danaher
+Darden Restaurants
+Databricks
+Datadog
+DaVita
+Deckers Brands
+Deel
+Dell
+Deloitte = Deloitte Shared Services India LLP; Deloitte Global Services Limited
+Delta = Delta Air Lines; not Delta
+Deutsche Bank
+Devon Energy
+Dexcom
+Diamondback Energy
+Digital Realty = Digital Realty Global
+Discord
+Disney = The Walt Disney Company
+Dollar General
+Dollar Tree
+Dominion Energy
+Domino's
+DoorDash
+Dover
+Dow
+Dropbox
+DTE Energy
+Duke Energy
+Duolingo
+DuPont
+Eaton
+eBay
+EchoStar
+Ecolab
+Edison International
+Edward Jones
+Edwards Lifesciences
+Elastic
+Elevance Health
+Eli Lilly = Lilly
+Emcor
+Emerson Electric = Emerson
+Entergy
+EOG Resources
+Epic = Epic Systems
+EQT
+Equifax
+Equinix
+Erie Insurance = Erie Indemnity
+Essex Property Trust = Essex
+Estée Lauder Companies (The)
+Etsy
+Everest Group
+Evergy
+Everpure
+Eversource Energy = Eversource
+Exelon
+Expand Energy = Expand Operating Inc.
+Expedia Group
+Expeditors International
+Extra Space Storage
+Exxon Mobil = ExxonMobil
+EY = EY Global Services; Ernst & Young
+F5
+FactSet
+Fastenal
+Federal Reserve = Federal Reserve System
+FedEx
+FedEx Freight
+Ferguson Enterprises
+FICO = Fair Isaac
+Fidelity
+Fifth Third Bank = Fifth Third
+Figma
+First Solar
+FirstEnergy
+FIS = FIS Global; Fidelity National Information Services
+Fiserv
+Flex Ltd.
+Fluor
+Ford
+Fortinet
+Fortive
+Fox
+Franklin Templeton
+Freeport-McMoRan
+FTI Consulting
+Gallagher = Arthur J. Gallagher & Co.; not Gallagher Group
+Gap
+Garmin
+Gartner
+GE Aerospace
+GE HealthCare
+GE Vernova
+Geico
+Gen Digital
+Generac
+General Dynamics = General Dynamics Information Technology; GDIT; General Dynamics Mission Systems
+General Mills
+General Motors
+Genuine Parts
+Gilead = Gilead Sciences, Inc
+Gilead Sciences
+GitHub
+Glassdoor
+Glean
+Global Payments
+Globe Life
+GoDaddy
+Goldman Sachs
+Google
+Grainger = W. W. Grainger; Grainger Businesses
+Grammarly
+Grant Thornton
+GSK
+Guardian Life
+Guidehouse
+Gusto
+H-E-B
+Halliburton
+Harvard University
+Hasbro
+HCA Healthcare = HCA
+HCLTech = HCL Technologies Limited
+Healthpeak Properties
+Hearst
+Henry Schein
+Hershey
+Hewlett Packard Enterprise
+Hilton
+Home Depot
+Honda
+Honeywell
+Honeywell Aerospace
+Horizon Blue Cross Blue Shield of New Jersey
+Hormel Foods
+Host Hotels & Resorts
+Howmet Aerospace
+HP
+HSBC
+Hubbell
+HubSpot
+Humana
+Huntington
+Huntington Ingalls Industries
+Huron
+Hyatt
+Hyundai
+IBM
+IDEX
+Idexx Laboratories = IDEXX
+IKEA
+Illinois Tool Works
+Illumina
+Incyte
+Indeed
+Infosys
+Ingersoll Rand
+Instacart
+Insulet
+Intel
+Interactive Brokers
+Intercontinental Exchange
+International Flavors & Fragrances
+International Paper
+Intuit
+Intuitive Surgical = Intuitive
+Invesco
+Invitation Homes
+IQVIA
+Iron Mountain
+J.B. Hunt
+J.M. Smucker Company (The)
+Jabil
+Jack Henry & Associates
+Jacobs = not Jacobs Enterprises
+Jane Street
+John Deere
+Johnson & Johnson
+Johnson Controls
+Jones Lang LaSalle = JLL
+JPMorgan Chase
+Kaiser Permanente
+Keurig Dr Pepper
+KeyBank
+Keysight Technologies
+Kiewit
+Kimberly-Clark
+Kimco Realty = Kimco
+Kinder Morgan
+KKR
+KLA
+Klarna
+Koch = not Koch Companies
+Kohl's
+KPMG
+Kraft Heinz
+Kroger
+L'Oréal
+L3Harris
+Labcorp
+Lam Research
+Las Vegas Sands
+Leidos
+Lennar
+Lennox International
+Levi Strauss = Levi Strauss & Co
+LG Electronics
+Liberty Mutual = Liberty Mutual Insurance
+Lilly (Eli)
+Linde
+LinkedIn
+Live Nation Entertainment = Live Nation
+Lockheed Martin
+Loews = Loews Hotels
+Lowe's
+LPL Financial
+Lucid Motors
+Lululemon
+Lumentum
+Lyft
+LyondellBasell
+M&T Bank
+Macy's
+Marathon Petroleum
+Marriott
+Mars
+Marsh McLennan = Marsh
+Martin Marietta Materials
+Marubeni
+Marvell Technology
+Masco
+MassMutual
+Mastercard
+Mayo Clinic
+McCormick = McCormick & Company
+McDonald's
+McKesson
+McKinsey
+Medtronic
+Mercedes-Benz
+Merck
+Merck & Co.
+Meta
+MetLife
+Mettler Toledo
+MGM Resorts
+Microchip Technology
+Micron Technology
+Microsoft
+Mistral AI
+MITRE
+Mizuho
+Moderna
+Mondelez International
+MongoDB
+Monolithic Power Systems
+Monster Beverage = Monster Energy
+Moody's
+Morgan Stanley
+Motorola Solutions
+MSCI
+MUFG
+Nasdaq
+Nationwide
+NBCUniversal
+Nebius
+Nestlé = nestleHRprdRMK
+NetApp
+Netflix
+New York Life
+Newmont
+NextEra = NextEra Energy
+Nike
+NiSource
+Nordson
+Nordstrom
+Norfolk Southern
+Northern Trust
+Northrop Grumman
+Northwestern Mutual
+Norwegian Cruise Line Holdings
+Notion
+Novartis
+Novo Nordisk
+NRG Energy
+Nucor
+NVIDIA
+NVR
+NXP Semiconductors
+NYU
+O'Reilly Automotive = O'Reilly Auto Parts
+Occidental = Occidental Petroleum
+Okta
+Old Dominion = not The Old Dominion Group
+Omnicom Group
+ON Semiconductor
+Oneok
+OpenAI
+Oracle
+Otis Worldwide = Otis
+Paccar
+Packaging Corporation of America
+Palantir
+Palo Alto Networks
+Paramount = not The Paramount Group
+Parker Hannifin = Parker; not Parker
+Patagonia
+Paychex
+PayPal
+Peloton
+Pentair
+PepsiCo
+Peraton
+Perplexity
+Pfizer
+PG&E = Pacific Gas And Electric Company
+Philip Morris International
+Philips
+Phillips 66
+Pinnacle West Capital
+Pinterest
+Plaid
+PNC
+Point72
+PPG
+PPL
+Princeton University
+Principal Financial Group = Principal
+Procter & Gamble
+Profound
+Progressive = not Progressive Companies
+Prologis
+Prudential = Prudential Financial
+Prudential Financial
+PSEG
+PTC
+Public Storage
+Publix
+PulteGroup
+PwC
+Qnity Electronics
+Qualcomm
+Quanta Services = Quanta
+Quest Diagnostics
+Ralph Lauren
+Ramp
+Raymond James
+RBC
+Realty Income
+Reddit
+Regency Centers
+Regeneron
+Regions Bank = Regions
+REI
+Republic Services
+ResMed
+Revvity
+Rippling
+Rivian = Rivian and Volkswagen Group Technologies
+Robinhood
+Roche
+Rocket Companies
+Rockwell Automation
+Roivant Sciences
+Rollins
+Roper Technologies
+Ross Stores
+Royal Caribbean = Royal Caribbean Cruises Ltd
+RSM
+RTX
+Rutgers University
+S&P Global = S&P Global Mobility
+SAIC
+Salesforce
+Samsara
+Samsung = Samsung Electronics; Samsung Semiconductor
+Sandisk
+Sanofi
+Santander
+SAP = SAP IT Business Systeme
+SBA Communications
+Scale AI
+Seagate Technology
+Sempra
+ServiceNow
+SharkNinja
+Shell
+Sherwin-Williams
+Shopify
+Siemens
+Simon Property Group = Simon
+Skyworks Solutions = Skyworks
+Slalom
+SLB = Schlumberger
+Smurfit Westrock
+Snap
+Snap-on
+Snowflake
+SoFi
+Solventum
+Sony
+Southern
+Southwest Airlines
+SpaceX
+Spectrum (Charter) = Charter Communications
+Spotify
+Squarespace
+Stanley Black & Decker
+Starbucks
+State Farm = State Farm Insurance
+State Street
+Steel Dynamics
+Stellantis = Stellantis Financial Services US
+Steris
+Stripe
+Stryker
+Supermicro
+Synchrony
+Synopsys
+Sysco
+T-Mobile
+T. Rowe Price
+Take-Two Interactive = Take-Two Interactive Software, Inc.
+Takeda
+Tapestry
+Targa Resources
+Target
+Tata Consultancy Services
+Tavily
+TD
+TE Connectivity
+Teledyne Technologies
+Teradyne
+Tesla
+Texas Instruments
+Textron
+The Hartford
+The New York Times
+Thermo Fisher
+Thermo Fisher Scientific
+TIAA
+TikTok
+TJX Companies
+TKO Group Holdings
+Toast
+Toyota
+Tractor Supply
+Trader Joe's
+Trane Technologies
+TransDigm Group
+Travelers
+Trimble
+Truist
+Turner Construction
+Twilio
+Two Sigma
+Tyler Technologies
+Tyson Foods
+U.S. Bank
+Uber
+UBS
+UDR
+Ulta Beauty
+Unilever
+Union Pacific = Union Pacific Railroad Company
+United Airlines Holdings
+United Rentals
+UnitedHealth Group
+Universal Health Services
+UPS = United Parcel Service
+USAA
+Valero Energy = Valero
+Vanguard
+Veeva Systems
+Ventas
+Veralto
+Vercel
+Verily
+Verisign
+Verisk Analytics = Verisk
+Verizon
+Vertex Pharmaceuticals
+Vertiv
+Viatris
+Vici Properties = VICI
+Visa
+Vistra Corp.
+Vulcan Materials
+Vylor
+W. R. Berkley
+Wabtec
+Walgreens
+Walmart
+Warner Bros. Discovery
+Waters = not The Waters
+Wawa
+Wayfair
+Waymo
+WEC Energy Group
+Wegmans
+Wells Fargo
+Welltower
+West Monroe
+West Pharmaceutical Services
+Western Digital
+Weyerhaeuser
+Williams Companies
+Williams-Sonoma
+Wipro
+Wiz
+WM = Waste Management
+Workday
+WSP
+WTW = Willis Towers Watson
+Wynn Resorts
+xAI
+Xcel Energy
+Xylem
+Yum! Brands
+Zapier
+Zebra Technologies
+Zillow
+Zimmer Biomet
+ZipRecruiter
+Zoetis
+Zoom

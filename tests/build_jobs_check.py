@@ -133,6 +133,12 @@ assert not [p for p in build_jobs.expected(files) if p not in files]
 without = {name: data for name, data in files.items() if name != "w/manager/at_0.json"}
 assert [p for p in build_jobs.expected(without) if p not in without] == ["w/manager/at_0.json"], "an employer's file is checked too"
 assert len(files["w/manager/at_0.json"]["r"]) == 2, "every ad of a listed employer"
+for company in {ad.company for ad in ads}:
+    held = files[build_jobs.firm_file(company)]
+    assert sum(held["c"][row[1]] == company for row in held["r"]) == sum(ad.company == company for ad in ads), "every ad of an employer is in its file"
+    word = next(w for w in build_jobs.plain(company).split() if len(w) > 1 and w not in build_jobs.FILLER)
+    assert company in [name for name, _ in files[f"c/{word[:2]}.json"]] or all(not ad.level for ad in ads if ad.company == company)
+assert files["companies.csv"].count("\n") == files["firms.json"]["n"] + 1 and set(files["firms.json"]["majors"]) == {"included", "undated", "missing"}
 
 # The summary counts jobs as the page shows them: one per employer and title, without internships.
 many = collect(*[record("Sales Manager", company="Co", location=place) for place in ("Austin, TX", "Newark, NJ", "Boston, MA")],

@@ -27,10 +27,11 @@ then 1 if the ad says the job manages people or 2 if it says nobody reports to i
 
 Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
 """
-import argparse, collections, datetime as dt, itertools, json, re, shutil, sys, tempfile, time, zlib
+import argparse, collections, csv, datetime as dt, io, itertools, json, re, shutil, sys, tempfile, time, zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import coverage
 import listings
 import parquet_columns
 import pay_text
@@ -206,7 +207,7 @@ LEFTOVERS = {"internal", "external", "corporate", "global", "the", "our"}       
 
 def employer(name):
     """The employer's name without a web page's own words. A name left empty, or as one filler word, is kept as given."""
-    name = " ".join((name or "").split())
+    name = " ".join((name or "").replace("~", "-").split())          # the page puts "~" between the employers of one search
     short = ADDRESS.sub("", name)
     if RAN_ON.search(short):
         short = re.sub(r" offers? .*$", "", RAN_ON.sub("", short))
@@ -320,7 +321,41 @@ def file_name(word):
     return word.replace("&", "_n_")
 
 
-def index(ads, today, split=SPLIT, own=OWN):
+FIRM_FILES = 1024       # every employer's ads are in one of this many files, by its name
+FILLER = {"the", "of", "and", "for", "group", "company", "co"}
+
+
+def firm_file(company):
+    """The file with an employer's ads. market/search.js works out the same one."""
+    return f"e/{int(stamp(company), 16) % FIRM_FILES}.json"
+
+
+def firm_files(ads, undated=()):
+    """Every employer's ads, for a search by company, and the names to find one by. c/fi.json lists each employer with a
+    word starting "fi", as [name, jobs], most jobs first. firms.json has the largest, and which well-known employers are
+    here and which are not. companies.csv is the whole list, to download. Jobs are counted the way the page counts them."""
+    groups, titles = collections.defaultdict(list), collections.defaultdict(set)
+    for i, ad in enumerate(ads):
+        groups[firm_file(ad.company)].append(i)
+        if ad.level:                            # internships are not in the page's default view
+            titles[ad.company].add(roles.norm(ad.title))
+    files, found = {path: pack(ads, ids) for path, ids in groups.items()}, collections.defaultdict(list)
+    ranked = sorted(([company, len(seen)] for company, seen in titles.items()), key=lambda row: (-row[1], row[0]))
+    for row in ranked:
+        for start in {word[:2] for word in plain(row[0]).split() if len(word) > 1 and word not in FILLER}:
+            found[start].append(row)
+    for start, rows in found.items():
+        files[f"c/{file_name(start)}.json"] = rows
+    files["firms.json"] = {"n": len(ranked), "top": ranked[:100], "majors": coverage.report(dict(ranked), undated)}
+    sheet = io.StringIO()
+    out = csv.writer(sheet)
+    out.writerow(["Company", "Office jobs posted in the last 30 days"])
+    out.writerows([["'" + name if name[0] in "=+-@" else name, n] for name, n in sorted(ranked, key=lambda row: row[0].lower())])
+    files["companies.csv"] = "\ufeff" + sheet.getvalue()       # the mark makes Excel read accents right
+    return files
+
+
+def index(ads, today, split=SPLIT, own=OWN, undated=()):
     """Every file to write, as {path: contents}."""
     by_word, by_role, matched = collections.defaultdict(list), collections.defaultdict(list), {}
     for i, ad in enumerate(ads):
@@ -373,6 +408,7 @@ def index(ads, today, split=SPLIT, own=OWN):
     for role, ids in by_role.items():
         files[f"r/{role}.json"] = pack(ads, ids)
     found = skill_files(ads, today, matched, files)
+    files.update(firm_files(ads, undated))
 
     titles, spelled = collections.Counter(), collections.defaultdict(collections.Counter)
     for ad in ads:
@@ -390,6 +426,7 @@ def index(ads, today, split=SPLIT, own=OWN):
         "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
         "roles": {role: len(ids) for role, ids in by_role.items()},
         "skills": skills.listing(found), "shard": SHARD,
+        "firms": sorted(path[2:-5] for path in files if path.startswith("c/")), "firm_files": FIRM_FILES,
     }
     return files
 
@@ -460,6 +497,8 @@ def expected(files):
     one is a broken build."""
     meta = files["meta.json"]
     paths = [f"r/{role}.json" for role in meta["roles"]] + [f"w/_/{bucket}.json" for bucket in meta["buckets"]]
+    names = [f"c/{start}.json" for start in meta["firms"]]
+    paths += ["firms.json", "companies.csv", *names, *sorted({firm_file(company) for path in names for company, _ in files.get(path, [])})]
     for skill in meta["skills"]:
         if skill["n"]:
             paths += [f"s/{skill['id']}.json", *(f"s/{skill['id']}/{n}.json" for n in range((skill["n"] - 1) // meta["shard"] + 1))]
@@ -489,7 +528,7 @@ def write(folder, files):
     for path, contents in files.items():
         target = fresh / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(contents, separators=(",", ":"), ensure_ascii=False)
+        text = contents if isinstance(contents, str) else json.dumps(contents, separators=(",", ":"), ensure_ascii=False)
         size += target.write_bytes(text.encode("utf-8"))
     if folder.exists():
         shutil.rmtree(old, ignore_errors=True)
@@ -528,6 +567,14 @@ def read(path, today):
     return cities, records()
 
 
+def dateless(path):
+    """Employers with office ads that give no posting date. Those ads are left out, since nothing says they are recent."""
+    import duckdb
+    return [name for name, in duckdb.connect().execute(
+        "select distinct company from read_parquet(?) where country_iso = 'US' and posted_at is null and not coalesce(is_stale, false) "
+        "and company is not null and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')", [str(path), OFFICE, NOT_OFFICE]).fetchall()]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cache", type=Path, help="folder to keep the download in, and reuse it from")
@@ -551,9 +598,15 @@ def main(argv=None):
         cities, records = read(columns, args.today)
         ads = collect(records, cities, args.today)
         print(f"read {len(ads):,} ads in {time.time() - started:.0f}s", flush=True)
+        undated = dateless(columns)
 
-    files = index(ads, args.today)
+    files = index(ads, args.today, undated=undated)
     check(ads, files, previous)
+    before, now = OUT / "firms.json", files["firms.json"]["majors"]
+    gone = coverage.lost(json.loads(before.read_text(encoding="utf-8"))["majors"] if before.exists() else None, now)
+    print(f"large employers: {len(now['included'])} here, {len(now['undated'])} without dates, {len(now['missing'])} not in the source")
+    if gone:
+        print(f"::warning title=Large employers gone since the last run::{', '.join(gone)}")       # shown on the run's page on GitHub
     size = write(OUT, files)
     meta = files["meta.json"]
     print(f"wrote {meta['jobs']:,} ads from {meta['employers']:,} employers, {meta['paid']:,} with pay "
