@@ -23,7 +23,9 @@ A file of ads is {"c": [employer, ...], "r": [row, ...]}, newest first, a row be
 [title, employer number, place, "ny,nj", remote 0/1 (2: a remote job open to the listed states only, counted in none), days old, link, level, pay low, pay high, pay source, pay unit].
 Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields and 2 for its text; unit is "h" when
 the ad gave it by the hour. Level is a position in listings.LEVELS. After those, when there are any: the skill numbers,
-then 1 if the ad says the job manages people or 2 if it says nobody reports to it (scripts/people.py).
+then 1 if the ad says the job manages people or 2 if it says nobody reports to it (scripts/people.py), then, for an ad whose
+posting date was moved, how many days old its earlier date is (scripts/redated.py); "days old" is then the date it shows now.
+  dates.bin            the dates each ad has carried, read back by the next build
 
 Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
 """
@@ -37,6 +39,7 @@ import parquet_columns
 import pay_text
 import people
 import places
+import redated
 import roles
 import skills
 import stores
@@ -238,14 +241,19 @@ def one_name(companies):
 
 
 # only: the states a remote ad is open to when they are too many to count it in each; states is then empty
-Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team", defaults=((), 0))
+# first: for an ad whose date was moved, how many days old its earlier date is, else 0. shown is then the age by the date it
+# gives now, and age, which everything is sorted and counted by, goes by the earlier one (at most DAYS: it is still up).
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team first shown", defaults=((), 0, 0, 0))
+dated = lambda ad: ad.shown if ad.first else ad.age
 
 
-def collect(records, cities, today):
+def collect(records, cities, today, earlier=None):
     """records: (system, title, employer, location, locations JSON, remote flag, link, posted, pay low, pay high,
-    currency, period, text or None). Returns the ads, newest first, one per employer, title and place."""
-    found, where_of = {}, {}
+    currency, period, text or None). earlier: {code: the earlier date} of ads whose date was moved (scripts/redated.py).
+    Returns the ads, newest first, one per employer, title and place."""
+    found, where_of, earlier = {}, {}, earlier or {}
     for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text in records:
+        given = title or ""
         company, title = employer(company), tidy(title or "")
         if system in SKIP_SOURCES or not company or not title or not office(title) or stores.floor(title, company) or not (url or "").startswith(("https://", "http://")):
             continue
@@ -296,12 +304,16 @@ def collect(records, cities, today):
             states = ()          # listed in one state and titled for another: shown nationwide only, under neither
         key = (plain(company), roles.norm(title), tuple(states), remote, place, only)
         was = found.get(key)
-        age = max(age, 0)
+        shown = max(age, 0)
+        before = earlier.get(redated.key(url, given)) if earlier else None
+        first = (today - redated.DAY0).days - before if before else 0
+        first = first if first - shown >= redated.GAP else 0
+        age = max(shown, min(first, DAYS))
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
         said = pay_text.plain(text) if text else ""
         shows = tuple(skills.read(title, said, company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only, people.read(said))
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only, people.read(said), first, shown if first else 0)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     kept = stores.branches([ad._replace(company=names[plain(ad.company)]) for ad in found.values()], roles.norm)
@@ -367,9 +379,9 @@ def pack(ads, ids):
     employers, rows = {}, []
     for i in ids:
         a = ads[i]
-        row = [a.title, employers.setdefault(a.company, len(employers)), a.place, *reach(a), a.age,
+        row = [a.title, employers.setdefault(a.company, len(employers)), a.place, *reach(a), dated(a),
                a.url, a.level, a.low, a.high, a.source, a.unit]
-        rows.append(row + [list(a.skills), a.team] if a.team else row + [list(a.skills)] if a.skills else row)
+        rows.append(row + [list(a.skills), a.team, a.first] if a.first else row + [list(a.skills), a.team] if a.team else row + [list(a.skills)] if a.skills else row)
     return {"c": list(employers), "r": rows}
 
 
@@ -478,6 +490,7 @@ def index(ads, today, split=SPLIT, own=OWN, undated=()):
     files["meta.json"] = {
         "built": today.isoformat(), "days": DAYS, "jobs": len(ads), "employers": len({a.company for a in ads}),
         "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads),
+        "redated": sum(a.first > 0 for a in ads), "dates_since": redated.SINCE,
         "remote": sum(a.remote for a in ads), "states": dict(states), "names": listings.STATES,
         "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
         "roles": {role: len(ids) for role, ids in by_role.items()},
@@ -500,7 +513,7 @@ def skill_files(ads, today, matched, files):
     places are in files of a thousand, read only for the jobs on screen. Returns {skill number: how many ads}."""
     by_skill, primary, built = collections.defaultdict(list), {}, today.isoformat()
     # links are read only for the jobs on screen, so a posting that would otherwise look like another carries its code
-    alike = lambda a: (a.company, a.title, reach(a)[0], a.age)
+    alike = lambda a: (a.company, a.title, reach(a)[0], dated(a))
     looks = collections.Counter(alike(a) for a in ads)
     for i, ad in enumerate(ads):
         for number in ad.skills:
@@ -512,9 +525,9 @@ def skill_files(ads, today, matched, files):
             a = ads[i]
             if a.title not in primary:
                 primary[a.title] = roles.primary(a.title, matched[a.title])
-            rows.append([a.title, employers.setdefault(a.company, len(employers)), *reach(a), a.age,
+            rows.append([a.title, employers.setdefault(a.company, len(employers)), *reach(a), dated(a),
                          a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]]
-                        + (["" if looks[alike(a)] == 1 else stamp(a.url), a.team] if a.team else [stamp(a.url)] if looks[alike(a)] > 1 else []))
+                        + (["" if looks[alike(a)] == 1 else stamp(a.url), a.team] + [a.first] * bool(a.first) if a.team or a.first else [stamp(a.url)] if looks[alike(a)] > 1 else []))
         name = f"s/{skills.IDS[number]}"
         files[f"{name}.json"] = {"b": built, "c": list(employers), "r": rows}
         for n in range(0, len(ids), SHARD):
@@ -584,8 +597,8 @@ def write(folder, files):
     for path, contents in files.items():
         target = fresh / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = contents if isinstance(contents, str) else json.dumps(contents, separators=(",", ":"), ensure_ascii=False)
-        size += target.write_bytes(text.encode("utf-8"))
+        text = contents if isinstance(contents, (str, bytes)) else json.dumps(contents, separators=(",", ":"), ensure_ascii=False)
+        size += target.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
     if folder.exists():
         shutil.rmtree(old, ignore_errors=True)
         folder.rename(old)
@@ -623,6 +636,16 @@ def read(path, today):
     return cities, records()
 
 
+def every_date(path):
+    """(system, link, title, posted) of every dated US office ad, however old: an ad from last spring can be given today's date."""
+    import duckdb
+    cursor = duckdb.connect().execute(
+        "select ats_type, url, title, posted_at from read_parquet(?) where country_iso = 'US' and posted_at is not null and not coalesce(is_stale, false) "
+        "and title is not null and url is not null and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')", [str(path), OFFICE, NOT_OFFICE])
+    while batch := cursor.fetchmany(50_000):
+        yield from batch
+
+
 def dateless(path):
     """Employers with office ads that give no posting date. Those ads are left out, since nothing says they are recent."""
     import duckdb
@@ -652,12 +675,16 @@ def main(argv=None):
             print(f"downloaded {size / 1e6:.0f} MB in {time.time() - started:.0f}s", flush=True)
         started = time.time()
         cities, records = read(columns, args.today)
-        ads, renamed = joined(collect(records, cities, args.today))
+        history, earlier, swept = redated.update(redated.load(OUT), every_date(columns), args.today, redated.seed())
+        if swept:
+            print(f"::warning title=Posting dates all moved at once::{', '.join(sorted(swept))}: these ads are not marked as re-dated")
+        ads, renamed = joined(collect(records, cities, args.today, earlier))
         print(f"read {len(ads):,} ads in {time.time() - started:.0f}s; {len(renamed)} employers were listed under two names", flush=True)
         undated = dateless(columns)
 
     files = index(ads, args.today, undated=undated)
     files["meta.json"]["renamed"] = renamed
+    files["dates.bin"] = redated.pack(history)
     check(ads, files, previous)
     before, now = OUT / "firms.json", files["firms.json"]["majors"]
     gone = coverage.lost(json.loads(before.read_text(encoding="utf-8"))["majors"] if before.exists() else None, now)
@@ -666,6 +693,7 @@ def main(argv=None):
         print(f"::warning title=Large employers gone since the last run::{', '.join(gone)}")       # shown on the run's page on GitHub
     size = write(OUT, files)
     meta = files["meta.json"]
+    print(f"dates: {len(history):,} ads remembered; {meta['redated']:,} of the ads shown had an earlier date")
     print(f"wrote {meta['jobs']:,} ads from {meta['employers']:,} employers, {meta['paid']:,} with pay "
           f"({meta['paid_text']:,} of them read from the ad text); {len(files):,} files, {size / 1e6:.0f} MB")
 

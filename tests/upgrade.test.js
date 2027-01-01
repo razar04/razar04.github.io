@@ -85,7 +85,7 @@ test('a skill ad is matched to its title ad, and postings that look alike carry 
   assert.deepStrictEqual(python('import build_jobs; print(json.dumps([build_jobs.stamp(u) for u in json.load(sys.stdin)]))', links), links.map(T.stamp));
   /* two postings alike in employer, title, states and day: both rows carry a code; a third, alone, does not */
   const rows = python(`import build_jobs, datetime, types
-ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), team=0, url='https://example.com/' + n, place=p)
+ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), team=0, first=0, url='https://example.com/' + n, place=p)
        for n, s, p in json.load(sys.stdin)]
 files = {}; build_jobs.skill_files(ads, datetime.date(2026, 12, 28), {'Data Analyst': []}, files)
 print(json.dumps(next(v['r'] for k, v in files.items() if k.count('/') == 1)))`, [['1', 'ca', 'Santa Rosa'], ['2', 'ca', 'Remote'], ['3', 'ny', 'Albany']]);
@@ -300,4 +300,24 @@ test('recruiters who write "our client" are labelled, and firms that hire their 
 test('a care job written with an underscore is still left out', () => {
   const got = python('import build_jobs; print(json.dumps([build_jobs.office(t) for t in json.load(sys.stdin)]))', ['Clinical Nurse_Care Coordinator', 'Data Analyst_Marketing']);
   assert.deepStrictEqual(got.map(Boolean), [false, true]);
+});
+
+test('an old ad with a new date is listed, shows both dates, and never counts as new', () => {
+  const meta = { ...META, days: 30 }, on = createSearch(meta), next = createSearch(meta, '2026-12-29');
+  const file = { c: ['Acme'], r: [['Data Analyst', 0, 'Newark, NJ', 'nj', 0, 2, 'https://example.com/old', 2, 0, 0, 0, '', [], 0, 88], ['Data Engineer', 0, 'Newark, NJ', 'nj', 0, 5, 'https://example.com/new', 2, 0, 0, 0, ''],
+    ['Data Architect', 0, 'Newark, NJ', 'nj', 0, 3, 'https://example.com/mid', 2, 0, 0, 0, '', [], 0, 12]] };
+  const list = on.ads([file], []), by = Object.fromEntries(list.map(a => [a.title, a])), old = by['Data Analyst'];
+  assert.deepStrictEqual([old.posted, old.before, old.age], [2, 88, 30], 'the date it shows, the earlier one, and the age it is counted by');
+  assert.deepStrictEqual([by['Data Engineer'].posted, by['Data Engineer'].before, by['Data Engineer'].age], [5, 0, 5]);
+  const within = days => on.filter(list, { where: 'nj', days, level: 'any' }).map(a => a.title).sort();
+  assert.deepStrictEqual(within(30), ['Data Analyst', 'Data Architect', 'Data Engineer'], 'it is still up, so it is listed');
+  assert.deepStrictEqual(within(7), ['Data Engineer']);
+  assert.deepStrictEqual(within(14), ['Data Architect', 'Data Engineer']);
+  assert.ok(!on.postedSince('2026-12-26')(old) && on.postedSince('2026-12-22')(by['Data Engineer']));
+  assert.strictEqual(on.arrange(on.group(list), 'new')[0].title, 'Data Engineer', 'newest first goes by the earlier date');
+  /* the day after the files were built it is still inside the month, and hiding or saving it still finds it */
+  const later = next.ads([file], []).find(a => a.title === 'Data Analyst');
+  assert.strictEqual(on.group(list).filter(c => c.before).length, 2, 'a card knows it too, and only where it is so');
+  assert.deepStrictEqual([later.posted, later.before, later.age], [3, 89, 30]);
+  assert.strictEqual(later.print, old.print);
 });

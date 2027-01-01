@@ -245,4 +245,15 @@ for given, want in (("Finance Intern (Summer 2027)", "Finance Intern (Summer 202
                     ("Data Analyst - 104512", "Data Analyst"), ("Account Manager (PC #: 35552)", "Account Manager")):
     assert build_jobs.tidy(given) == want, (given, build_jobs.tidy(given))
 assert build_jobs.employer("For nearly 160 years, PNC") == "PNC" and build_jobs.employer("Charlie Health Clinical") == "Charlie Health"
+
+# An ad whose date was moved keeps the date it shows, carries its earlier one, and is counted by that.
+import redated  # noqa: E402
+today, old = dt.date(2026, 12, 28), dt.date(2026, 10, 1)
+moved = [dict(url="https://example.com/a", title="Data Analyst"), dict(url="https://example.com/b", title="Data Engineer")]
+rows = [("greenhouse", x["title"], "Acme", "Newark, NJ", None, False, x["url"], "2026-12-26", 0, 0, "", "", None) for x in moved]
+listed = {ad.title: ad for ad in build_jobs.collect(rows, places.Cities(), today, {redated.key(moved[0]["url"], "Data Analyst"): redated.number(old)})}
+assert (listed["Data Analyst"].shown, listed["Data Analyst"].first, listed["Data Analyst"].age) == (2, 88, 30), listed["Data Analyst"]
+assert (listed["Data Engineer"].first, listed["Data Engineer"].age) == (0, 2)
+packed = build_jobs.pack(list(listed.values()), [0, 1])["r"]
+assert sorted((r[5], r[14] if len(r) > 14 else 0) for r in packed) == [(2, 0), (2, 88)], packed
 print("ok")

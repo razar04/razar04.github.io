@@ -67,7 +67,7 @@ test('pay at a company needs three figures, and is the middle half of its own', 
 const built = fs.existsSync(path.join(__dirname, '..', 'market', 'data', 'jobs', 'firms.json'));
 test('every company listed opens to as many jobs as the list says', { skip: !built && 'market/data/jobs is not built' }, () => {
   const meta = read('data/jobs/meta.json'), real = createSearch(meta);
-  const rows = meta.firms.filter((_, i) => i % 29 === 0).flatMap(start => read(`data/jobs/c/${start}.json`).filter((_, i) => i % 40 === 0));
+  const rows = meta.firms.filter((_, i) => i % 5 === 0).flatMap(start => read(`data/jobs/c/${start}.json`).filter((_, i) => i % 40 === 0));
   assert.ok(rows.length > 50);
   for (const [name, n] of [...read('data/jobs/firms.json').top.slice(0, 5), ...rows]) {
     const all = real.ads([read(`data/jobs/${real.firmFile(name)}`)], []);

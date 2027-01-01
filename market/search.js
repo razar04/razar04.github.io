@@ -159,6 +159,13 @@ const dayNumber = iso => Math.floor(Date.parse(iso + 'T00:00:00Z') / 864e5);
 const behind = () => Math.max(0, dayNumber(today) - dayNumber(meta.built));   // days since the files were built
 
 const NONE = [];
+/* An ad whose date the employer moved carries its earlier one too, as before: how old the ad is by it. posted is the age by
+   the date it shows now. age, which everything is counted and sorted by, goes by the earlier date, so a fresh date on an
+   old ad is never "new"; it stops at the longest window, since the ad is still up. */
+function ages(shown, earlier, late) {
+  const posted = shown + late, before = earlier ? earlier + late : 0;
+  return { posted, before, age: before ? Math.max(posted, Math.min(before, meta.days)) : posted };
+}
 /* rows from the files of a plan, as ads; an ad in two files is read once */
 /* 2 in the remote column: a remote job open to these states only, too many of them to be counted in each */
 function reach(codes, remote) {
@@ -175,7 +182,7 @@ function ads(files, need) {
         const have = words(r[0]);
         if (!need.every(w => have.includes(w))) continue;
       }
-      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), age: r[5] + late,
+      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), ...ages(r[5], r[14], late),
         url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE, team: r[13] || 0 });
     }
   }
@@ -547,7 +554,7 @@ function skillAds(file, ids) {
   file.r.forEach((r, at) => {
     if (!wanted.every(n => r[10].includes(n))) return;
     const company = file.c[r[1]];
-    out.push({ title: r[0], company, ...reach(r[2], r[3]), age: r[4] + late, level: r[5], low: r[6], high: r[7],
+    out.push({ title: r[0], company, ...reach(r[2], r[3]), ...ages(r[4], r[14], late), level: r[5], low: r[6], high: r[7],
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
       /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
          saving hold; code is there when another posting has the same print, and tells them apart */
