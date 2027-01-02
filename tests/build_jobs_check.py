@@ -81,12 +81,31 @@ assert (worded.low, worded.high, worded.source) == (150000, 180000, 2), worded
 (none,) = collect(record(text="Join a company that raised $150,000 - $180,000 in bonus payments last year."))
 assert (none.low, none.high, none.source) == (0, 0, 0), none
 assert pay_text.read("We manage $2,000,000 - $5,000,000 in revenue.") is None
+# pay listed by town or zone, or on a line of its own, some way after the words that introduce it
+FAR = "The minimum and maximum full-time annual salaries for this role are listed below, by location. " + "Candidates are paid for the place they work in. " * 5
+assert pay_text.read(FAR + "McLean, VA: $111,200 - $126,900 for Sr. Associate New York, NY: $121,300 - $138,400 for Sr. Associate") == (111200, 138400, "YEAR")
+assert pay_text.read(FAR + "Employees may also be eligible for a bonus. $119,000.00 - $224,000.00 Benefits") == (119000, 224000, "YEAR")
+assert pay_text.read("We offer a 401(k), tuition reimbursement and a yearly discretionary bonus. Compensation Range: $118,023 - $180,313") == (118023, 180313, "YEAR")
+assert pay_text.read("medical, dental and tuition reimbursement Pay: $63,960.00 - $98,729.00/ Annual") == (63960, 98729, "YEAR")
+assert pay_text.read("Bonus: $29,785 - $37,750 USD") is None and pay_text.read("You will manage a book of $150,000 - $400,000 USD") is None
+assert pay_text.read("Our salaries are fair. Clients in McLean, VA hold $150,000 - $400,000 in assets") is None
 assert build_jobs.yearly(50, 60, "USD", "HOUR") == (104000, 124800, "h")
 assert build_jobs.yearly(5, 900000, "USD", "YEAR") is None
 assert build_jobs.yearly(53000, 64000, "USD", "MONTH") is None                      # a year's figure filed as a month's
 assert build_jobs.yearly(8000, 9000, "USD", "MONTH") == (96000, 108000, "")
-assert build_jobs.yearly(13, 20, "USD", "HOUR") is None and build_jobs.yearly(200, 300, "USD", "HOUR") is None
-assert build_jobs.yearly(25000, 27000, "USD", "YEAR") is None
+assert build_jobs.yearly(13, 20, "USD", "HOUR") == (27040, 41600, "h")                # low, and really what the ad offers
+assert build_jobs.yearly(3, 5, "USD", "HOUR") is None and build_jobs.yearly(200, 300, "USD", "HOUR") is None
+assert build_jobs.yearly(9000, 12000, "USD", "YEAR") is None
+# pay given with no period: five digits are a year's, two an hour's, and anything else is not guessed at
+assert build_jobs.yearly(62868, 90000, "USD", None) == (62868, 90000, "")
+assert build_jobs.yearly(18, 20, "USD", None) == (37440, 41600, "h")
+assert build_jobs.yearly(1319.2, 1599, "USD", None) is None and build_jobs.yearly(0, 0, "USD", None) is None
+(city,) = collect(record(low=62868, high=90000, period=None))
+assert (city.low, city.high, city.source) == (62868, 90000, 1), city
+(late,) = collect(record(text=""))
+assert (late.source, late.facts) == (5, {"n": 1}) and not none.facts.get("n"), late      # no text yet: pay is not known, which is not the same as not listed
+(unread,) = collect(record(low=1319.2, high=1599, period=None))
+assert (unread.low, unread.high, unread.source) == (0, 0, 4), unread                 # the card says to see the ad, not "not listed"
 assert build_jobs.yearly(760000, 800000, "USD", "YEAR", "Account Executive") is None
 assert build_jobs.yearly(750000, 825000, "USD", "YEAR", "Chief Financial Officer") == (750000, 825000, "")
 assert build_jobs.yearly(700000, 700000, "USD", "YEAR", "Account Payable Specialist") is None          # one figure, far too high
@@ -154,7 +173,7 @@ assert [build_jobs.office(t) for t in ("Manager In Training - Sanford, ME", "Ass
 
 # A new graduate's job is a job, not an internship.
 assert [build_jobs.listings.level(t) for t in ("New Grad- Software Engineer, Platform", "Software Engineering Intern", "Apprentice Estimator")] == [1, 0, 1]
-assert all(len(row) == 12 for name, data in files.items() if name.startswith(("w/", "r/")) for row in data["r"])
+assert all(12 <= len(row) <= 17 for name, data in files.items() if name.startswith(("w/", "r/")) for row in data["r"])
 json.dumps(files)
 
 # Skills: one lean file per skill, newest first, with links and places kept apart in thousands.
@@ -183,7 +202,7 @@ sql, listed = files["s/sql.json"], {s["id"]: s for s in files["meta.json"]["skil
 assert listed["sql"]["n"] == 2 and listed["tableau"]["n"] == 1 and listed["salesforce"]["n"] == 0, "an employer's own product is not a skill it asked for"
 assert "s/salesforce.json" not in files
 assert [row[0] for row in sql["r"]] == ["Senior Data Analyst", "Data Analyst"], sql["r"]
-title, employer, states, remote, age, level, low, high, source, unit, shows, role = sql["r"][0]
+title, employer, states, remote, age, level, low, high, source, unit, shows, role, *_ = sql["r"][0]
 assert (sql["c"][employer], states, age, role) == ("Beta", "tx", 1, "data-analyst"), sql["r"][0]
 assert {skills.IDS[n] for n in sql["r"][1][10]} == {"sql", "tableau"}, sql["r"][1]
 links = files["s/sql/0.json"]
@@ -256,4 +275,16 @@ assert (listed["Data Analyst"].shown, listed["Data Analyst"].first, listed["Data
 assert (listed["Data Engineer"].first, listed["Data Engineer"].age) == (0, 2)
 packed = build_jobs.pack(list(listed.values()), [0, 1])["r"]
 assert sorted((r[5], r[14] if len(r) > 14 else 0) for r in packed) == [(2, 0), (2, 88)], packed
+# what each role's ads ask for, out of 1,000 ads that name two skills or more; a role with too few such ads says nothing
+few = [ad._replace(skills=(0, 1) if n % 2 else (0, 2)) for n, ad in enumerate([base] * 40)] + [base._replace(skills=(3,))] * 9
+fit = build_jobs.fit_table(few, {"data-analyst": list(range(40)), "payroll": list(range(40, 49))})
+assert fit == {"all": {0: 1000, 1: 500, 2: 500}, "roles": {"data-analyst": {0: 1000, 1: 500, 2: 500}}}, fit
+import pdf_reader  # noqa: E402
+try:
+    pdf_reader.unpack(b"another file")
+except ValueError as error:
+    assert "not the file it should be" in str(error)
+else:
+    raise AssertionError("a PDF reader that was changed on the way was accepted")
+
 print("ok")

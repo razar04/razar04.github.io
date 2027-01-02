@@ -19,12 +19,18 @@ What is written, under market/data/jobs/:
   w/<a>/and_<b>.json   the ads with two very common words, so "sales manager" is complete too
   w/_/<ab>.json        the ads for all rarer words starting "ab"
 
-A file of ads is {"c": [employer, ...], "r": [row, ...]}, newest first, a row being
+A file of ads is {"c": [employer, ...], "i": [the industries of each employer, as one number (scripts/industries.py)], "r": [row, ...]}, newest first, a row being
 [title, employer number, place, "ny,nj", remote 0/1 (2: a remote job open to the listed states only, counted in none), days old, link, level, pay low, pay high, pay source, pay unit].
-Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields and 2 for its text; unit is "h" when
+Pay is a year's figure (0 = not given); source is 1 for the ad's pay fields, 2 for its text, 3 for a visa filing, 4 for pay that could
+not be read and 5 when the ad's text has not reached the source yet, as with most ads up to 3 days old; unit is "h" when
 the ad gave it by the hour. Level is a position in listings.LEVELS. After those, when there are any: the skill numbers,
 then 1 if the ad says the job manages people or 2 if it says nobody reports to it (scripts/people.py), then, for an ad whose
 posting date was moved, how many days old its earlier date is (scripts/redated.py); "days old" is then the date it shows now.
+Then the years of experience the ad asks for (scripts/years.py), which also set the level where the title names none, and
+last its towns, by their place in cities.json.
+  cities.json          every town, with its position and how many ads name it, for a search by city and distance
+  fit.json             which skills each role's ads name, for the resume page; pdf/ is the program it reads a PDF with (scripts/pdf_reader.py)
+  d/<n>.json           the facts shown by the Details button (scripts/facts.py), by a code of the ad's link
   dates.bin            the dates each ad has carried, read back by the next build
 
 Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
@@ -34,8 +40,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import coverage
+import facts
+import industries
+import geo
 import listings
 import parquet_columns
+import pdf_reader
 import pay_text
 import people
 import places
@@ -44,11 +54,12 @@ import roles
 import skills
 import stores
 import words
+import years
 
 URL = "https://storage.stapply.ai/jobs/v1/all.parquet"
 OUT = Path(__file__).resolve().parent.parent / "market" / "data" / "jobs"
 COLUMNS = ("ats_type", "title", "company", "location", "locations", "country_iso", "is_remote", "url", "posted_at", "is_stale",
-           "salary_min", "salary_max", "salary_currency", "salary_period", "description")
+           "salary_min", "salary_max", "salary_currency", "salary_period", "description", "employment_type")
 DAYS = 30
 SPLIT = 30_000      # a word on more ads than this is cut by state
 OWN = 150           # a word on fewer ads than this shares a file with others starting the same way
@@ -174,9 +185,15 @@ SINGLE_PAY = 500_000     # one figure and no range, this high, is more often a t
 EXECUTIVE = re.compile(r"(?i)\b(?:chief [a-z &]*officer|c[efotim]o|chro|clo|evp|executive vice president|(?<!vice )president)\b")
 
 
+def unsaid(low, high):
+    """The period of pay given without one: a figure of five digits is a year's, and one of two digits an hour's."""
+    ends = [v for v in (low, high) if v and v > 0]
+    return "" if not ends else "YEAR" if min(ends) >= 20_000 else "HOUR" if max(ends) < 100 and min(ends) >= pay_text.HOURS[0] else ""
+
+
 def yearly(low, high, currency, period, title=""):
     """The pay as (low, high, unit), each end a year's figure and 0 when not given. None when it cannot be trusted."""
-    period = (period or "").upper()
+    period = (period or "").upper() or unsaid(low, high)
     times = pay_text.PER_YEAR.get(period)
     if not times or currency not in (None, "", "USD"):
         return None
@@ -191,7 +208,7 @@ def yearly(low, high, currency, period, title=""):
     ends = [v for v in (low, high) if v]
     runs = EXECUTIVE.search(title)
     top = pay_text.HIGHEST if runs else EXECUTIVE_PAY if low != high and low and high else SINGLE_PAY
-    if not ends or min(ends) < pay_text.LOWEST or max(ends) > top or max(ends) > 3 * min(ends):
+    if not ends or period != "HOUR" and min(ends) < pay_text.LOWEST or max(ends) > top or max(ends) > pay_text.WIDEST * min(ends):
         return None
     return round(low), round(high), "h" if period == "HOUR" else ""
 
@@ -243,16 +260,20 @@ def one_name(companies):
 # only: the states a remote ad is open to when they are too many to count it in each; states is then empty
 # first: for an ad whose date was moved, how many days old its earlier date is, else 0. shown is then the age by the date it
 # gives now, and age, which everything is sorted and counted by, goes by the earlier one (at most DAYS: it is still up).
-Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team first shown", defaults=((), 0, 0, 0))
+Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team first shown years towns facts", defaults=((), 0, 0, 0, 0, (), None))
 dated = lambda ad: ad.shown if ad.first else ad.age
 
 
-def collect(records, cities, today, earlier=None):
+KINDS = {"PART_TIME": "p", "CONTRACT": "c", "TEMPORARY": "t"}          # the hiring system's own field; full time goes without saying
+
+
+def collect(records, cities, today, earlier=None, reader=None):
     """records: (system, title, employer, location, locations JSON, remote flag, link, posted, pay low, pay high,
-    currency, period, text or None). earlier: {code: the earlier date} of ads whose date was moved (scripts/redated.py).
+    currency, period, text or None, kind of employment or nothing). earlier: {code: the earlier date} of ads whose date was moved (scripts/redated.py).
+    reader: gathers what tells an employer's industry (scripts/industries.py).
     Returns the ads, newest first, one per employer, title and place."""
     found, where_of, earlier = {}, {}, earlier or {}
-    for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text in records:
+    for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text, *kind in records:
         given = title or ""
         company, title = employer(company), tidy(title or "")
         if system in SKIP_SOURCES or not company or not title or not office(title) or stores.floor(title, company) or not (url or "").startswith(("https://", "http://")):
@@ -283,7 +304,7 @@ def collect(records, cities, today, earlier=None):
             if pay and pay_text.filing(pay_text.plain(text)):
                 pay, source = (0, 0, ""), 3       # the ad states a figure, but it is a visa filing's, not an offer
         if not pay:
-            pay, source = (0, 0, ""), 0
+            pay, source = (0, 0, ""), 4 if any(v and v >= 7 for v in (low, high)) or text and "$" in text and pay_text.mentions(pay_text.plain(text)) else 0 if text else 5
         # a title can say where the job is, against the listing or where the listing says nothing
         if ON_SITE.search(title):
             remote = False
@@ -297,7 +318,8 @@ def collect(records, cities, today, earlier=None):
         only = ()
         if remote and len(states) > WIDE:
             only, states = tuple(states), ()          # counted once, as remote, and under no state
-        place = places.show(places.marked(location), () if narrowed and other else pairs, states, remote, cities)
+        named = places.towns(places.marked(location), () if narrowed and other else pairs, states, cities)
+        place = places.show(places.marked(location), (), states, remote, cities, named)
         if only and len(only) < 50:
             place = f"Remote · {len(only)} states"
         if other and not remote:
@@ -312,8 +334,14 @@ def collect(records, cities, today, earlier=None):
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
         said = pay_text.plain(text) if text else ""
+        asks = years.read(said)
+        if reader:
+            reader.add(company, title, said)
+        told = facts.read(said) if said else {"n": 1}         # no text came with the ad, so nothing can be said of it
+        if kind and KINDS.get(kind[0]):
+            told["k"] = KINDS[kind[0]]
         shows = tuple(skills.read(title, said, company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company), pay[0], pay[1], source, pay[2], shows, only, people.read(said), first, shown if first else 0)
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company, asks), pay[0], pay[1], source, pay[2], shows, only, people.read(said), first, shown if first else 0, asks or 0, tuple(() if other and not remote else named), told)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     kept = stores.branches([ad._replace(company=names[plain(ad.company)]) for ad in found.values()], roles.norm)
@@ -374,6 +402,54 @@ def reach(a):
     return (",".join(a.only), 2) if a.only else (",".join(a.states), int(a.remote))
 
 
+def trimmed(tail):
+    """The end of a row, without the empty values nothing follows."""
+    while tail and not tail[-1]:
+        tail.pop()
+    return tail
+
+
+def town_table(ads, positions):
+    """cities.json: every town, the ones with most ads first, as [name, state, latitude, longitude, ads]. An ad names its
+    towns by their place in this list. Returns that list and {(state, key): place}."""
+    counts, spelled = collections.Counter(), collections.defaultdict(collections.Counter)
+    for ad in ads:
+        for city, state in ad.towns:
+            at = (state, geo.key(city, state))
+            counts[at] += 1
+            spelled[at][city] += 1
+    rows, number = [], {}
+    for at, n in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+        here = positions.get(at)
+        number[at] = len(rows)
+        rows.append([geo.NAMED.get(at) or max(spelled[at], key=lambda name: (spelled[at][name], name)), at[0], *((here[1], here[2]) if here else (None, None)), n])
+    for at, (name, lat, lon, people) in sorted(positions.items(), key=lambda item: (-item[1][3], item[0])):
+        if at not in number and people >= geo.SMALL:
+            rows.append([geo.NAMED.get(at, name), at[0], lat, lon, 0])
+    return rows, number
+
+
+NUMBER = {}             # the towns' places in cities.json, set by index()
+TRADE = {}              # {employer: its industries as one number}, set by index()
+
+
+def town_numbers(ad):
+    return [NUMBER[state, geo.key(city, state)] for city, state in ad.towns if (state, geo.key(city, state)) in NUMBER]
+
+
+def detail_key(url):
+    return f"{stamp(url)}{len(url)}"
+
+
+def detail_files(ads):
+    """What the Details button opens: d/<n>.json holds {link code: facts} (scripts/facts.py) for one ad in DETAILS."""
+    files = collections.defaultdict(dict)
+    for ad in ads:
+        if ad.facts:
+            files[f"d/{int(stamp(ad.url), 16) % DETAILS}.json"][detail_key(ad.url)] = ad.facts
+    return files
+
+
 def pack(ads, ids):
     """The file form of some ads (see the top of this file)."""
     employers, rows = {}, []
@@ -381,14 +457,15 @@ def pack(ads, ids):
         a = ads[i]
         row = [a.title, employers.setdefault(a.company, len(employers)), a.place, *reach(a), dated(a),
                a.url, a.level, a.low, a.high, a.source, a.unit]
-        rows.append(row + [list(a.skills), a.team, a.first] if a.first else row + [list(a.skills), a.team] if a.team else row + [list(a.skills)] if a.skills else row)
-    return {"c": list(employers), "r": rows}
+        rows.append(row + trimmed([list(a.skills), a.team, a.first, a.years, town_numbers(a)]))
+    return {"c": list(employers), "i": [TRADE.get(company, 0) for company in employers], "r": rows}
 
 
 def file_name(word):
     return word.replace("&", "_n_")
 
 
+DETAILS = 1024          # as many files for the facts behind the Details button
 FIRM_FILES = 1024       # every employer's ads are in one of this many files, by its name
 FILLER = {"the", "of", "and", "for", "group", "company", "co"}
 
@@ -423,8 +500,30 @@ def firm_files(ads, undated=()):
     return files
 
 
-def index(ads, today, split=SPLIT, own=OWN, undated=()):
+FIT = 45                # the skills kept for a role in fit.json
+
+
+def fit_table(ads, by_role):
+    """What each role's ads ask for, as {"all": {skill number: how many in 1,000 ads name it}, "roles": {role: {the same}}}, of the
+    ads that name at least two skills. The resume page sets someone's skills beside these to suggest titles they have not held."""
+    def shares(chosen, most=None):
+        named = [ad.skills for ad in chosen if len(ad.skills) > 1]
+        count = collections.Counter(number for skills_ in named for number in skills_)
+        return {number: round(1000 * n / len(named)) for number, n in count.most_common(most) if 1000 * n >= 20 * len(named)} if len(named) >= 30 else {}
+    found = {role: shares([ads[i] for i in ids], FIT) for role, ids in by_role.items()}
+    every = collections.Counter(number for ad in ads if len(ad.skills) > 1 for number in ad.skills)
+    total = sum(len(ad.skills) > 1 for ad in ads) or 1
+    return {"all": {number: max(1, round(1000 * n / total)) for number, n in every.items()}, "roles": {role: table for role, table in found.items() if table}}
+
+
+def index(ads, today, split=SPLIT, own=OWN, undated=(), positions=None, reader=None):
     """Every file to write, as {path: contents}."""
+    towns, number = town_table(ads, positions or {})
+    NUMBER.clear()
+    NUMBER.update(number)
+    TRADE.clear()
+    if reader:
+        TRADE.update((company, industries.number(reader.of(company))) for company in {ad.company for ad in ads})
     by_word, by_role, matched = collections.defaultdict(list), collections.defaultdict(list), {}
     for i, ad in enumerate(ads):
         for word in words.words(ad.title):
@@ -477,6 +576,9 @@ def index(ads, today, split=SPLIT, own=OWN, undated=()):
         files[f"r/{role}.json"] = pack(ads, ids)
     found = skill_files(ads, today, matched, files)
     files.update(firm_files(ads, undated))
+    files.update(detail_files(ads))
+    files["cities.json"] = {"c": towns}
+    files["fit.json"] = fit_table(ads, by_role)
 
     titles, spelled = collections.Counter(), collections.defaultdict(collections.Counter)
     for ad in ads:
@@ -489,13 +591,13 @@ def index(ads, today, split=SPLIT, own=OWN, undated=()):
     states = collections.Counter(s for ad in ads for s in ad.states)
     files["meta.json"] = {
         "built": today.isoformat(), "days": DAYS, "jobs": len(ads), "employers": len({a.company for a in ads}),
-        "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads),
+        "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads), "textless": sum("n" in (a.facts or ()) for a in ads),
         "redated": sum(a.first > 0 for a in ads), "dates_since": redated.SINCE,
         "remote": sum(a.remote for a in ads), "states": dict(states), "names": listings.STATES,
         "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
         "roles": {role: len(ids) for role, ids in by_role.items()},
         "skills": skills.listing(found), "shard": SHARD,
-        "firms": sorted(path[2:-5] for path in files if path.startswith("c/")), "firm_files": FIRM_FILES,
+        "firms": sorted(path[2:-5] for path in files if path.startswith("c/")), "firm_files": FIRM_FILES, "detail_files": DETAILS, "placed": sum(TRADE.get(a.company, 0) > 0 for a in ads),
     }
     return files
 
@@ -527,9 +629,9 @@ def skill_files(ads, today, matched, files):
                 primary[a.title] = roles.primary(a.title, matched[a.title])
             rows.append([a.title, employers.setdefault(a.company, len(employers)), *reach(a), dated(a),
                          a.level, a.low, a.high, a.source, a.unit, list(a.skills), primary[a.title]]
-                        + (["" if looks[alike(a)] == 1 else stamp(a.url), a.team] + [a.first] * bool(a.first) if a.team or a.first else [stamp(a.url)] if looks[alike(a)] > 1 else []))
+                        + trimmed(["" if looks[alike(a)] == 1 else stamp(a.url), a.team, a.first, a.years, town_numbers(a)]))
         name = f"s/{skills.IDS[number]}"
-        files[f"{name}.json"] = {"b": built, "c": list(employers), "r": rows}
+        files[f"{name}.json"] = {"b": built, "c": list(employers), "i": [TRADE.get(company, 0) for company in employers], "r": rows}
         for n in range(0, len(ids), SHARD):
             files[f"{name}/{n // SHARD}.json"] = {"b": built, "r": [[ads[i].url, ads[i].place] for i in ids[n:n + SHARD]]}
     return {number: len(ids) for number, ids in by_skill.items()}
@@ -622,9 +724,10 @@ def read(path, today):
         for structured, in batch:
             cities.add(places.parts(structured))
     text = "description" if "description" in columns else "null"      # for pay the fields do not give, and for skills
+    kind = "employment_type" if "employment_type" in columns else "null"
     cursor = con.execute(
         "select ats_type, title, company, location, locations, is_remote, url, posted_at, "
-        f"salary_min, salary_max, salary_currency, salary_period, {text} from read_parquet(?) "
+        f"salary_min, salary_max, salary_currency, salary_period, {text}, {kind} from read_parquet(?) "
         "where country_iso = 'US' and posted_at >= ? and posted_at < ? and not coalesce(is_stale, false) "
         "and title is not null and company is not null and url is not null "
         "and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')",
@@ -658,6 +761,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--cache", type=Path, help="folder to keep the download in, and reuse it from")
     parser.add_argument("--source", type=Path, help="a Parquet file already on this computer, read instead of downloading")
+    parser.add_argument("--towns", type=Path, help="a copy of the GeoNames file, read instead of downloading it")
     parser.add_argument("--today", type=dt.date.fromisoformat, default=dt.date.today(), help="the day to count ad ages from")
     args = parser.parse_args(argv)
     recover(OUT)
@@ -678,13 +782,17 @@ def main(argv=None):
         history, earlier, swept = redated.update(redated.load(OUT), every_date(columns), args.today, redated.seed())
         if swept:
             print(f"::warning title=Posting dates all moved at once::{', '.join(sorted(swept))}: these ads are not marked as re-dated")
-        ads, renamed = joined(collect(records, cities, args.today, earlier))
+        reader = industries.Reader()
+        ads, renamed = joined(collect(records, cities, args.today, earlier, reader))
         print(f"read {len(ads):,} ads in {time.time() - started:.0f}s; {len(renamed)} employers were listed under two names", flush=True)
         undated = dateless(columns)
+        positions = geo.positions(OUT / "cities.json", args.towns)
 
-    files = index(ads, args.today, undated=undated)
+    files = index(ads, args.today, undated=undated, positions=positions, reader=reader)
     files["meta.json"]["renamed"] = renamed
     files["dates.bin"] = redated.pack(history)
+    files.update(pdf_reader.files(OUT))
+    files["meta.json"]["pdf"] = "pdf/pdf.js" in files
     check(ads, files, previous)
     before, now = OUT / "firms.json", files["firms.json"]["majors"]
     gone = coverage.lost(json.loads(before.read_text(encoding="utf-8"))["majors"] if before.exists() else None, now)
@@ -695,7 +803,7 @@ def main(argv=None):
     meta = files["meta.json"]
     print(f"dates: {len(history):,} ads remembered; {meta['redated']:,} of the ads shown had an earlier date")
     print(f"wrote {meta['jobs']:,} ads from {meta['employers']:,} employers, {meta['paid']:,} with pay "
-          f"({meta['paid_text']:,} of them read from the ad text); {len(files):,} files, {size / 1e6:.0f} MB")
+          f"({meta['paid_text']:,} of them read from the ad text), {meta['placed']:,} at employers of a known industry; {len(files):,} files, {size / 1e6:.0f} MB")
 
 
 if __name__ == "__main__":

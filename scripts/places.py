@@ -2,6 +2,7 @@
 Nothing raw reaches the page: what cannot be read as a place is left out."""
 import collections, json, re
 
+import geo
 import listings
 
 CODES = {name.lower(): code for code, name in listings.STATES.items()}
@@ -98,9 +99,8 @@ def written(text, state):
     return None
 
 
-def show(raw, pairs, states, remote, cities):
-    """One line for the card: "Hoboken, NJ", "Princeton, NJ +2 more", "New Jersey" or "Remote, US"."""
-    states = list(states)
+def towns(raw, pairs, states, cities):
+    """Every (city, state code) an ad names, as the page writes them."""
     named = []
     for city, state in pairs:
         if state in states:
@@ -110,7 +110,17 @@ def show(raw, pairs, states, remote, cities):
             city = "Washington" if state == "dc" and "washington" in (raw or "").lower() else cities.find(raw or "", state) or written(raw or "", state)
             if city:
                 named.append((city, state))
-    named = list(dict.fromkeys(named))
+    out = {}                            # "NYC" and "New York City" are one town
+    for city, state in named:
+        at = (state, geo.key(city, state))
+        out.setdefault(at, (geo.NAMED.get(at, city), state))
+    return list(out.values())
+
+
+def show(raw, pairs, states, remote, cities, named=None):
+    """One line for the card: "Hoboken, NJ", "Princeton, NJ +2 more", "New Jersey" or "Remote, US"."""
+    states = list(states)
+    named = towns(raw, pairs, states, cities) if named is None else named
     covered = {state for _, state in named}
     spots = [f"{city}, {state.upper()}" for city, state in named] + [listings.STATES[s] for s in states if s not in covered]
     if not spots:

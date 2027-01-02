@@ -38,7 +38,7 @@ const bucketed = w => meta.buckets.includes(fileName(w.slice(0, 2)));
 const JOB_WORDS = /\b(?:chief of staff|staff (?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)|lead gen(?:eration)?|senior (?:living|care|center|services|housing)|head teller|principal (?:software )?(?:engineer|architect|scientist|investigator))\b/g;
 const inJobWords = title => new Set((roles.norm(title).match(JOB_WORDS) || []).flatMap(part => part.split(' ')));
 /* Seniority written in front of a title says how senior, not which job: "Senior Manager, Treasury" is Treasury. */
-const LEAD_IN = /^(?:(?:senior(?!\s+(?:living|care|center|services|housing)\b)|sr\.?|junior|jr\.?|lead(?!\s+gen)|principal(?!\s+(?:software\s+)?(?:engineer|architect|scientist|investigator)\b)|staff(?!\s+(?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)\b)|associate|entry[- ]level|deputy|executive(?=\s+(?:director|vice)\b)|(?:senior\s+)?vice president(?:\s+of)?|[sea]?vp(?:\s+of)?|director(?:\s+of)?|head(?!\s+teller\b)(?:\s+of)?)(?=[\s,:\-\u2013])[\s,:\-\u2013]*)+/i;
+const LEAD_IN = /^(?:(?:senior(?!\s+(?:living|care|center|services|housing)\b)|sr\.?|junior|jr\.?|lead(?!\s+gen)|principal(?!\s+(?:software\s+)?(?:engineer|architect|scientist|investigator)\b)|staff(?!\s+(?:accountant|attorney|auditor|assistant|counsel|nurse|writer|augmentation)\b)|associate|entry[- ]level|mid[- ]level|intermediate|deputy|executive(?=\s+(?:director|vice)\b)|(?:senior\s+)?vice president(?:\s+of)?|[sea]?vp(?:\s+of)?|director(?:\s+of)?|head(?!\s+teller\b)(?:\s+of)?)(?=[\s,:\-\u2013])[\s,:\-\u2013]*)+/i;
 /* the title without the rank typed in front of it; the title as typed when that would leave no job */
 function coreTitle(typed) {
   let rest = typed.replace(LEAD_IN, '').trim();
@@ -101,16 +101,59 @@ function levelTyped(typed) {
   /* a vice president is a director's boss at one firm and a mid-career banker at another, so typing it picks no level */
   if (/ (?:[sea]?vp|vice president) /.test(t)) return null;
   if (/ (director|head) /.test(t)) return 'director';
-  if (/ (senior|staff|principal|lead) /.test(t)) {
-    return / manager /.test(t) && !/ (account|program|project|product|community|office|case) manager /.test(t) ? 'manager' : 'senior';
+  const lead = / (staff|stf|principal|lead) /.test(t);
+  if (lead || / senior /.test(t)) {
+    return / manager /.test(t) && !/ (account|program|project|product|community|office|case) manager /.test(t) ? 'manager' : lead ? 'lead' : 'senior';
   }
-  if (/ (junior|entry|associate) /.test(t)) return 'mid';
-  /* a numeral after the job: III and IV are senior, I and II early and mid */
-  if (/ (iii|iv) /.test(t)) return 'senior';
-  return / ii | i $/.test(t) ? 'mid' : null;
+  if (/ (junior|entry|associate) /.test(t)) return 'early';
+  if (/ (mid|midlevel|intermediate) /.test(t)) return 'mid';
+  /* a numeral after the job: I is early, II is mid, III and up senior */
+  if (/ (iii|iv) | v $/.test(t)) return 'senior';
+  return / ii /.test(t) ? 'mid' : / i $/.test(t) ? 'early' : null;
 }
 
-/* which files hold the ads for a search. where: "all", or "remote" and state codes, one or several: "ny,nj,remote". */
+/* ---------- towns ---------- */
+/* cities.json: [name, state, latitude, longitude, ads], most ads first. An ad names its towns by their place in this list.
+   In a search a town is written "nj:Jersey City", with the miles around it when they are not 25: "nj:Jersey City:10", 0 for the town alone. */
+let towns = [], townAt = new Map();
+const MILES = [0, 10, 25, 50, 100];
+const townKey = (name, state) => `${state}:${name.toLowerCase().replace(/['’]/g, '').replace(/[^a-z]+/g, ' ').trim().replace(/(.) (?:township|twp|borough)$/, '$1').replace(/\bsaint\b/g, 'st').replace(/\bfort\b/g, 'ft').replace(/\bmount\b/g, 'mt')}`;
+function setTowns(list) { towns = list; townAt = new Map(list.map((t, i) => [townKey(t[0], t[1]), i]).reverse()); near.clear(); }
+const readTown = w => { const [state, name, miles] = w.split(':'); return { state, name, miles: MILES.includes(Number(miles)) && miles !== undefined ? Number(miles) : 25 }; };
+const town = id => ({ id, name: towns[id][0], state: towns[id][1], ads: towns[id][4] });
+const milesApart = (a, b) => Math.hypot((a[2] - b[2]) * 69, (a[3] - b[3]) * 69.17 * Math.cos((a[2] + b[2]) * Math.PI / 360));
+/* the towns a search takes in, as a set of places in the list; null when it names none */
+const near = new Map();
+function townsNear(where) {
+  if (!where.includes(':')) return null;
+  if (near.has(where)) return near.get(where);
+  const found = new Set();
+  for (const w of where.split(',').filter(x => x.includes(':'))) {
+    const { state, name, miles } = readTown(w), id = townAt.get(townKey(name, state));
+    if (id === undefined) continue;
+    found.add(id);
+    const from = towns[id];
+    if (miles && from[2] !== null) towns.forEach((t, i) => { if (t[4] && t[2] !== null && milesApart(from, t) <= miles) found.add(i); });
+  }
+  near.set(where, found);
+  return found;
+}
+/* the states whose files a search needs: those named, and those its towns are in */
+const statesFor = where => [...new Set(where.split(',').filter(w => w !== 'remote').map(w => w.slice(0, 2)).concat([...(townsNear(where) || [])].map(id => towns[id][1])))];
+/* towns to offer for what has been typed: names that start with it first, then those with a word that does; the most ads first */
+function findTowns(text, most = 10) {
+  const [said, after] = text.toLowerCase().split(','), typed = townKey(said, '').slice(1), state = (after || '').trim();
+  if (typed.length < 2) return [];
+  const first = [], later = [];
+  for (let id = 0; id < towns.length && first.length < most; id++) {
+    if (state && !towns[id][1].startsWith(state.slice(0, 2))) continue;
+    const name = townKey(towns[id][0], '').slice(1);
+    if (name.startsWith(typed)) first.push(id); else if (later.length < most && name.includes(` ${typed}`)) later.push(id);
+  }
+  return [...first, ...later].slice(0, most).map(town);
+}
+
+/* which files hold the ads for a search. where: "all", or "remote", state codes and towns, one or several: "ny,nj:Newark,remote". */
 function plan(parsed, where) {
   if (parsed.ambiguous) return { files: [], need: [], dropped: [], partial: false };
   if (parsed.kind === 'role') return { files: [`r/${parsed.role.id}.json`], need: parsed.extra, dropped: [], partial: false };
@@ -131,7 +174,7 @@ function plan(parsed, where) {
   }
   const dir = `w/${fileName(key)}`, summary = `${dir}/summary.json`;
   if (where === 'remote') return { files: [`${dir}/remote.json`], need, dropped, partial: false, summary };
-  if (where !== 'all') return { files: [...where.split(',').filter(w => w !== 'remote').map(w => `${dir}/${w}.json`), `${dir}/remote.json`], need, dropped, partial: false, summary };
+  if (where !== 'all') return { files: [...statesFor(where).map(w => `${dir}/${w}.json`), `${dir}/remote.json`], need, dropped, partial: false, summary };
   return { files: [summary], need, dropped, partial: true };
 }
 
@@ -183,7 +226,7 @@ function ads(files, need) {
         if (!need.every(w => have.includes(w))) continue;
       }
       out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), ...ages(r[5], r[14], late),
-        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE, team: r[13] || 0 });
+        url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE, team: r[13] || 0, years: r[15] || 0, towns: r[16] || NONE, trade: file.i ? file.i[r[1]] : 0 });
     }
   }
   return out.sort((a, b) => a.age - b.age);
@@ -191,13 +234,39 @@ function ads(files, need) {
 
 const LEVEL_GROUPS = [
   { id: 'any', label: 'All levels', levels: null },
-  { id: 'mid', label: 'Early and mid', levels: [1, 2] },
-  { id: 'senior', label: 'Senior and lead', levels: [3, 5] },
+  { id: 'early', label: 'Early career', levels: [1] },
+  { id: 'mid', label: 'Mid level', levels: [2] },
+  { id: 'senior', label: 'Senior', levels: [3] },
+  { id: 'lead', label: 'Lead / staff', levels: [5] },
   { id: 'manager', label: 'Manager', levels: [4] },
   { id: 'director', label: 'Director and up', levels: [6] },
   { id: 'intern', label: 'Internships', levels: [0] },
+  { id: 'unsaid', label: 'Level not stated', levels: [7] },       // neither the title nor the years asked for say (scripts/listings.py)
 ];
 const top = a => a.high || a.low;
+
+/* The industries an employer can be in, in the order of scripts/industries.py, which works them out. An ad carries its employer's
+   as one number, a bit for each; 0 when none is known. */
+const INDUSTRIES = [['ai', 'AI'], ['tech', 'Tech'], ['tel', 'Telecom'], ['fin', 'Finance'], ['ins', 'Insurance'], ['health', 'Healthcare'], ['bio', 'Pharma and medical devices'],
+  ['def', 'Aerospace and defense'], ['gov', 'Government'], ['edu', 'Education'], ['npo', 'Nonprofit'], ['energy', 'Energy and utilities'], ['mfg', 'Manufacturing'], ['auto', 'Automotive'],
+  ['build', 'Construction and engineering'], ['real', 'Real estate'], ['retail', 'Retail and consumer goods'], ['travel', 'Hotels, food and travel'], ['media', 'Media and marketing'],
+  ['prof', 'Consulting, legal, accounting'], ['trans', 'Transport and logistics'], ['serv', 'Business and home services'], ['staff', 'Staffing'], ['unsaid', 'Industry not known']]
+  .map(([id, label], n) => ({ id, label, bit: id === 'unsaid' ? 0 : 1 << n }));
+const STAFFING = INDUSTRIES.find(x => x.id === 'staff').bit;
+/* a staffing firm's ads are for its clients, whose industry the ad seldom says */
+const tradeOf = a => (isAgency(a.company) ? STAFFING : a.trade || 0);
+const industryList = ids => INDUSTRIES.filter(x => String(ids || '').split(',').includes(x.id));
+const industriesOf = a => { const trade = tradeOf(a); return INDUSTRIES.filter(x => (x.bit ? trade & x.bit : !trade)); };
+function industryTest(ids) {
+  const picked = industryList(ids), bits = picked.reduce((all, x) => all | x.bit, 0), unsaid = picked.some(x => !x.bit);
+  return !picked.length ? () => true : a => { const trade = tradeOf(a); return trade ? (trade & bits) !== 0 : unsaid; };
+}
+/* how many of these jobs are in each industry, most first; the unknown ones last. A job can count in two. */
+function industryTally(cards) {
+  const count = new Map();
+  for (const c of cards) for (const x of industriesOf(c)) count.set(x, (count.get(x) || 0) + 1);
+  return [...count].map(([x, jobs]) => ({ ...x, jobs })).sort((a, b) => !a.bit - !b.bit || b.jobs - a.jobs || a.label.localeCompare(b.label));
+}
 
 /* one level or several, "senior,manager", as the numbers the ads carry; null for all */
 const levelsIn = id => { const picked = LEVEL_GROUPS.filter(g => g.levels && String(id).split(',').includes(g.id)); return picked.length ? picked.flatMap(g => g.levels) : null; };
@@ -305,19 +374,26 @@ function isAgency(company) {
   return out;
 }
 
-/* filters: {where, days, pay, floor, unlisted, level, companies, skills, withRemote, noAgencies, noTeams}. where and level: one or
-   several. companies: names, any of them. skills: numbers, all of them. pay: an ad passes when its range
+/* filters: {where, days, pay, floor, unlisted, level, companies, skills, industries, withRemote, noAgencies, noTeams}. where, level and
+   industries: one or several. companies: names, any of them. skills: numbers, all of them. pay: an ad passes when its range
    reaches that figure, or with floor when the whole range starts there. */
+function placeTest(where, withRemote) {
+  if (where === 'all') return () => true;
+  const places = where.split(','), remoteToo = places.includes('remote'), states = places.filter(w => w.length === 2), around = townsNear(where);
+  /* a remote ad open to some states only is for people who live in them */
+  const home = withRemote ? [...new Set(places.filter(w => w !== 'remote').map(w => w.slice(0, 2)))] : NONE;
+  return a => (remoteToo && a.remote) || states.some(w => a.states.includes(w)) || (!!around && (a.towns || NONE).some(id => around.has(id)))
+    || (withRemote && a.remote && !a.states.length && (!a.only || home.some(w => a.only.includes(w))));
+}
 function filter(list, f) {
-  const levels = levelsIn(f.level), places = f.where.split(','), firms = f.companies && f.companies.length ? new Set(f.companies) : null, skills = f.skills || NONE;
-  const states = places.filter(w => w !== 'remote'), anywhere = f.where === 'all', remoteToo = places.includes('remote');
-  const inPlace = a => anywhere || (remoteToo && a.remote) || states.some(w => a.states.includes(w)
-    || (f.withRemote && a.remote && !a.states.length && (!a.only || a.only.includes(w))));
+  const levels = levelsIn(f.level), firms = f.companies && f.companies.length ? new Set(f.companies) : null, skills = f.skills || NONE;
+  const inPlace = placeTest(f.where, f.withRemote), inTrade = f.industries ? industryTest(f.industries) : null;
   return list.filter(a => {
     if (!inPlace(a)) return false;
     if (a.age > f.days) return false;
     if (levels ? !levels.includes(a.level) : a.level === 0) return false;    // internships only when asked for
     if (firms && !firms.has(a.company)) return false;
+    if (inTrade && !inTrade(a)) return false;
     if (skills.length && !skills.every(n => a.skills.includes(n))) return false;
     if (f.noAgencies && isAgency(a.company)) return false;
     if (f.noTeams && a.team === 1) return false;         // 1: the ad says the job manages people, 2: that it does not (scripts/people.py)
@@ -335,6 +411,7 @@ function group(list) {
     if (!card) { cards.set(key, { ...a, key, others: [], first: a }); continue; }
     card.others.push(a);
     card.states = [...new Set([...card.states, ...a.states])];
+    if (a.towns && a.towns.length) card.towns = [...new Set([...(card.towns || NONE), ...a.towns])];
     card.remote = card.remote || a.remote;
   }
   return [...cards.values()];
@@ -558,7 +635,7 @@ function skillAds(file, ids) {
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
       /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
          saving hold; code is there when another posting has the same print, and tells them apart */
-      code: r[12] || '', team: r[13] || 0, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+      code: r[12] || '', team: r[13] || 0, years: r[15] || 0, towns: r[16] || NONE, trade: file.i ? file.i[r[1]] : 0, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
   });
   return out;
 }
@@ -666,7 +743,7 @@ function nearFirms(rows, typed, limit = 5) {
 
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+return { setTowns, knowsTowns: () => towns.length > 0, town, readTown, townsNear, findTowns, placeTest, MILES, together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), skillByNumber: n => SKILLS[n].name, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, COVERED_BY, INDUSTRIES, industryList, industriesOf, industryTally, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
   isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 

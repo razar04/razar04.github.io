@@ -15,7 +15,7 @@ def rx(pattern):
     return re.compile(pattern, re.I)
 
 
-LEVELS = ["Intern", "Early career", "Mid-level", "Senior", "Manager", "Staff / lead", "Director+"]
+LEVELS = ["Intern", "Early career", "Mid-level", "Senior", "Manager", "Staff / lead", "Director+", "Not stated"]
 
 CODE_RX = re.compile(r"(?:,\s*|\bUS-|\bRemote - )(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b")
 CITY = {"san francisco": "ca", "bay area": "ca", "palo alto": "ca", "mountain view": "ca", "san mateo": "ca", "los angeles": "ca", "new york city": "ny",
@@ -61,8 +61,19 @@ OWN_WORK = re.compile(r"\b(engineer|developer|architect|analyst|scientist|attorn
 STILL_ABOVE = re.compile(r"\b(director|head|chief|evp|executive|group|managing|regional|area)\b")
 
 
-def level(title, company=""):
-    """A rough seniority, as a position in LEVELS. The company matters only for a bank's vice presidents."""
+# a number after the job ("Engineer 3", "Level 2"), and the letter and number some defense firms end a title with ("- E4")
+GRADE = re.compile(r"\b(?:level|lvl)[ -]*([1-6])\b|\b(?:engineer|engineering|scientist|analyst|developer|programmer|administrator|specialist|coordinator|accountant|designer|consultant|assistant|"
+                   r"representative|rep|associate|buyer|planner|architect|auditor|tester|manager|technologist)[ ,-]+([1-6])\b(?! ?(?:st|nd|rd|th|x|hours?|hrs?|days?|weeks?|months?|years?|yrs?|openings?|positions?|of)\b)|[-(] ?e([1-6])\b\)?\s*$")
+MID = re.compile(r"\b(?:ii|mid|mid[- ]?level|intermediate|mid[- ]career)\b")
+EARLY = re.compile(r"\b(?:junior|jr\.?|entry|asc|new grad(?:uate)?|university grad(?:uate)?|apprentice(?:ship)?|trainee|early[- ]careers?|rotational program)\b|\b20\d\d\b.*\bgrad(?:uate)?s?\b")
+# With no level in the title, the years of experience asked for decide. The cut-offs follow what ads that do name a level ask:
+# mostly 0 to 2 for "junior", 3 to 5 for "mid", and 5 or more for "senior".
+by_years = lambda years: 7 if years is None else 1 if years <= 2 else 2 if years <= 5 else 3
+
+
+def level(title, company="", years=None):
+    """A rough seniority, as a position in LEVELS. The company matters only for a bank's vice presidents. years: the
+    experience the ad asks for (scripts/years.py), used when the title names no level or only numbers it."""
     t = title.lower()
     t = re.sub(r"(?<=\w)(\W+)office of the .*", r"\1", t)              # "Executive Assistant, Office of the Vice President"
     t = JOB_WORDS.sub(" ", t)
@@ -77,15 +88,22 @@ def level(title, company=""):
         return 0
     if re.search(r"\b(director|head of|vp|vice president|chief)\b", t):
         return 6
-    if re.search(r"\b(staff|principal|distinguished|lead)\b", t):
+    if re.search(r"\b(staff|stf|principal|distinguished|lead)\b", t):
         return 5
-    if re.search(r"\bmanager\b", t) and not re.search(r"\b(account|program|project|product|community|office|case) manager\b", t):
+    if re.search(r"\b(manager|mgr)\b", t) and not re.search(r"\b(account|program|project|product|community|office|case) (manager|mgr)\b", t):
         return 4
-    if re.search(r"\b(senior|sr\.?|(?<!title[ -])(?:iii|iv))\b", t):
+    grade = next((int(n) for n in (GRADE.search(t) or re.match("", "")).groups() if n), 0)
+    if re.search(r"\b(senior|sr\.?|(?<!title[ -])(?<!&)(?<!& )(?:iii|iv|v)(?!&| & ?v))\b", t) or grade > 2:
         return 3
-    if re.search(r"\b(junior|jr\.?|entry|associate|(?<!title[ -])i|new grad(uate)?|university grad(uate)?|apprentice(ship)?)\b", t):   # a real job, not an internship
+    if EARLY.search(t):                                                 # a real job, not an internship
         return 1
-    return 2
+    if MID.search(t) or grade == 2:                                     # "Engineer II" asking for ten years is a senior job
+        return 3 if years is not None and years > 5 else 2
+    if grade or re.search(r"(?<!title[ -])\bi\b", t):
+        return max(1, by_years(years)) if years is not None and years > 2 else 1
+    if re.search(r"\bassociate\b", t):                                 # the first rank in many trades, and a middle one in law and finance
+        return by_years(years) if years is not None else 1
+    return by_years(years)
 
 
 def places(locations, remote_flag):

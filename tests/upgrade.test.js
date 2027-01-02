@@ -65,7 +65,7 @@ test('a rank word that is part of the job stays with the job', () => {
   assert.deepStrictEqual(got('Senior Staff Accountant'), ['senior', 'Staff Accountant']);
   assert.deepStrictEqual(got('Lead Generation Specialist'), [null, 'Lead Generation Specialist']);
   assert.deepStrictEqual(got('Senior Living Advisor'), [null, 'Senior Living Advisor']);
-  assert.deepStrictEqual(got('Senior Staff Engineer'), ['senior', 'Engineer']);
+  assert.deepStrictEqual(got('Senior Staff Engineer'), ['lead', 'Engineer']);
   const counted = (q, title) => S.counts(S.parse(q), true)(title);
   assert.strictEqual(counted('Senior Staff Accountant', 'Staff Accountant II'), true);
   assert.strictEqual(counted('Senior Staff Accountant', 'Senior Revenue Accountant'), false);
@@ -85,7 +85,7 @@ test('a skill ad is matched to its title ad, and postings that look alike carry 
   assert.deepStrictEqual(python('import build_jobs; print(json.dumps([build_jobs.stamp(u) for u in json.load(sys.stdin)]))', links), links.map(T.stamp));
   /* two postings alike in employer, title, states and day: both rows carry a code; a third, alone, does not */
   const rows = python(`import build_jobs, datetime, types
-ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), team=0, first=0, url='https://example.com/' + n, place=p)
+ads = [types.SimpleNamespace(title='Data Analyst', company='Acme', states=(s,), remote=False, age=4, level=2, low=0, high=0, source=0, unit='', only=(), skills=(0,), team=0, first=0, years=0, towns=(), url='https://example.com/' + n, place=p)
        for n, s, p in json.load(sys.stdin)]
 files = {}; build_jobs.skill_files(ads, datetime.date(2026, 12, 28), {'Data Analyst': []}, files)
 print(json.dumps(next(v['r'] for k, v in files.items() if k.count('/') == 1)))`, [['1', 'ca', 'Santa Rosa'], ['2', 'ca', 'Remote'], ['3', 'ny', 'Albany']]);
@@ -123,7 +123,7 @@ test('two postings whose links give the same short code stay two postings', () =
 
 test('a rank word that is part of the job does not set the level in the collector either', () => {
   const titles = ['Staff Accountant', 'Junior Staff Accountant', 'Senior Staff Accountant', 'Staff Attorney', 'Lead Generation Specialist', 'Senior Living Advisor', 'Staff Software Engineer', 'Chief of Staff'];
-  assert.deepStrictEqual(python('import listings; print(json.dumps([listings.level(t) for t in json.load(sys.stdin)]))', titles), [2, 1, 3, 2, 2, 2, 5, 6]);
+  assert.deepStrictEqual(python('import listings; print(json.dumps([listings.level(t) for t in json.load(sys.stdin)]))', titles), [7, 1, 3, 7, 7, 7, 5, 6]);       // 7: the title does not say
 });
 
 test('staffing and recruiting firms are known by a word in the name, or by name', () => {
@@ -250,10 +250,10 @@ test('a vice president at a big bank is a middle rank, and everywhere else is st
   const cases = [['Java Engineer, Vice President', 'JPMorgan Chase', 3], ['Data Lead, Vice President', 'MUFG', 5], ['Group Manager - Vice President', 'Citi', 4],
     ['Assistant Vice President, Credit Risk', 'State Street', 3], ['Product Manager, VP', 'Barclays', 3], ['Vice President, Audit', 'Morgan Stanley (Private)', 3],
     ['Senior Vice President, Risk', 'Citi', 6], ['Vice President, Head of Sales', 'BlackRock', 6], ['Executive Director', 'JPMorgan Chase', 6], ['Chief Investment Office Controller, Vice President', 'JPMorgan Chase', 3],
-    ['Vice President, Marketing', 'Humana', 6], ['Vice President, Lending', 'Citizens Bank', 6], ['Data Analyst', 'Citi', 2],
+    ['Vice President, Marketing', 'Humana', 6], ['Vice President, Lending', 'Citizens Bank', 6], ['Data Analyst', 'Citi', 7],
     ['Assistant Vice President, Underwriting', 'Acme Insurance', 3], ['Assistant Vice President, Advancement', 'State University', 6], ['Senior Vice President, Product Manager', 'Citi', 3], ['Senior Vice President, Director of Engineering', 'Citi', 6],
     ['Vice President, Software Engineer', 'TD', 3], ['Vice President, Sales', 'TD Synnex', 6],
-    ['Executive Assistant, Office of the Assistant Vice President for Development', 'State University', 2], ['Vice President, Office of the Chief Risk Officer', 'Humana', 6], ['Assistant Vice President, Casualty', 'Arch Capital Group Ltd', 3]];
+    ['Executive Assistant, Office of the Assistant Vice President for Development', 'State University', 7], ['Vice President, Office of the Chief Risk Officer', 'Humana', 6], ['Assistant Vice President, Casualty', 'Arch Capital Group Ltd', 3]];
   const got = python('import listings; print(json.dumps([listings.level(t, c) for t, c, _ in json.load(sys.stdin)]))', cases);
   assert.deepStrictEqual(got, cases.map(c => c[2]));
 });

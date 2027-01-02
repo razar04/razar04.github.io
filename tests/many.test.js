@@ -1,7 +1,7 @@
 /* Searches with several titles, places, levels, companies and needed skills, and finding a company by name. Names are made up
    except in the last test, which reads the built files. */
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
-const { createSearch, read } = require('./load');
+const { createSearch, read, PYTHON } = require('./load'), { execFileSync } = require('node:child_process');
 
 const META = { built: '2026-12-28', words: { fidelity: 12, manager: 9000, analyst: 9000, marketing: 900 }, split: ['manager'], buckets: [], roles: { 'product-manager': 1, 'data-analyst': 1, 'business-analyst': 1 },
   skills: ['sql', 'python', 'excel'].map(id => ({ id, name: id.toUpperCase(), group: 'x', also: [], n: 5 })), firm_files: 1024, firms: ['fi', 'jp', 'ra'] };
@@ -73,4 +73,58 @@ test('every company listed opens to as many jobs as the list says', { skip: !bui
     const all = real.ads([read(`data/jobs/${real.firmFile(name)}`)], []);
     assert.strictEqual(real.group(real.filter(all, { ...base, companies: [name] })).length, n, name);
   }
+});
+
+test('each level is its own, and the years an ad asks for come with it', () => {
+  execFileSync(PYTHON, ['-B', path.join(__dirname, 'years_check.py')], { stdio: 'pipe' });
+  const at = [1, 2, 3, 5, 4, 6, 0, 7].map((level, i) => ad(`Analyst ${i}`, 'Acme', 'ny', { level }));
+  const shown = level => S.filter(at, { ...base, level }).map(a => a.level);
+  assert.deepStrictEqual(['early', 'mid', 'senior', 'lead', 'manager', 'director', 'intern', 'unsaid'].map(shown), [[1], [2], [3], [5], [4], [6], [0], [7]]);
+  assert.deepStrictEqual(shown('early,mid'), [1, 2]);
+  assert.deepStrictEqual(shown('any'), [1, 2, 3, 5, 4, 6, 7], 'an ad that does not say is in the full list');
+  const typed = q => S.parse(q).level;
+  assert.deepStrictEqual(['Junior Analyst', 'Mid-Level Engineer', 'Analyst II', 'Senior Analyst', 'Staff Engineer', 'Lead Product Manager', 'Senior Product Manager', 'Product Manager'].map(typed), ['early', 'mid', 'mid', 'senior', 'lead', 'lead', 'senior', null]);
+  const [told] = S.ads([{ c: ['Acme'], r: [['Analyst', 0, 'Albany, NY', 'ny', 0, 1, 'https://example.com/y', 2, 0, 0, 0, '', [], 0, 0, 4]] }], []);
+  assert.strictEqual(told.years, 4);
+  assert.ok(!told.before, 'an empty place for the earlier date is not a date');
+});
+
+test('a city takes in the towns around it, across state lines, and reads only the files it needs', () => {
+  execFileSync(PYTHON, ['-B', path.join(__dirname, 'facts_check.py')], { stdio: 'pipe' });
+  const T = createSearch({ ...META, split: ['manager'] });
+  T.setTowns([['New York', 'ny', 40.71, -74.01, 9], ['Newark', 'nj', 40.74, -74.17, 5], ['Trenton', 'nj', 40.22, -74.76, 3], ['St. Louis', 'mo', 38.63, -90.2, 2], ['Newark', 'de', 39.68, -75.75, 1], ['Old Newark', 'nj', null, null, 1], ['Fort Lee', 'nj', 40.85, -73.97, 0]]);
+  const at = (title, states, towns, remote = 0, only = '') => T.ads([{ c: ['Acme'], r: [[title, 0, 'x', only || states, only ? 2 : remote, 1, `https://example.com/${title}`, 2, 0, 0, 0, '', [], 0, 0, 0, towns]] }], [])[0];
+  const ads = [at('ny', 'ny', [0]), at('newark', 'nj', [1]), at('trenton', 'nj', [2]), at('state only', 'nj', []), at('both', 'ny,mo', [0, 3]), at('remote', '', [], 1), at('remote nj', '', [], 1, 'nj,pa'), at('remote tx', '', [], 1, 'tx,ok')];
+  const shown = (where, over = {}) => T.filter(ads, { ...base, where, ...over }).map(a => a.title);
+  assert.deepStrictEqual(shown('nj:Newark'), ['ny', 'newark', 'both']);                        // 25 miles when none are said
+  assert.deepStrictEqual(shown('nj:Newark:0'), ['newark']);
+  assert.deepStrictEqual(shown('nj:Newark:50'), ['ny', 'newark', 'trenton', 'both']);
+  assert.deepStrictEqual(shown('mo:Saint Louis:0,nj'), ['newark', 'trenton', 'state only', 'both']);     // another spelling, beside a state
+  assert.deepStrictEqual(shown('nj:Newark:0', { withRemote: true }), ['newark', 'remote', 'remote nj']);
+  assert.deepStrictEqual(shown('nj:Nowhere'), []);
+  assert.deepStrictEqual(T.plan(T.parse('manager'), 'nj:Newark').files, ['w/manager/nj.json', 'w/manager/ny.json', 'w/manager/remote.json']);
+  assert.deepStrictEqual(T.plan(T.parse('manager'), 'nj:Newark:0').files, ['w/manager/nj.json', 'w/manager/remote.json']);
+  const offered = text => T.findTowns(text).map(t => `${t.name}, ${t.state}`);
+  assert.deepStrictEqual(offered('newa'), ['Newark, nj', 'Newark, de', 'Old Newark, nj']);
+  assert.deepStrictEqual(offered('Newark, de'), ['Newark, de']);
+  assert.deepStrictEqual(offered('saint lou'), ['St. Louis, mo']);
+  assert.deepStrictEqual(offered('ft lee'), ['Fort Lee, nj']);
+  assert.deepStrictEqual([...offered('n'), ...offered('zzz')], []);
+  assert.deepStrictEqual(T.readTown('nj:Newark:10'), { state: 'nj', name: 'Newark', miles: 10 });
+  assert.strictEqual(T.readTown('nj:Newark:7').miles, 25, 'a distance not on offer is the usual one');
+});
+
+test('any of the industries picked, an unknown one only when asked for, and staffing firms under staffing', () => {
+  execFileSync(PYTHON, ['-B', path.join(__dirname, 'industries_check.py')], { stdio: 'pipe' });
+  const bit = id => S.INDUSTRIES.find(x => x.id === id).bit, tags = (...ids) => ids.reduce((all, id) => all | bit(id), 0);
+  const file = { c: ['Nvidia', 'Chase', 'Stripe', 'Oak Hospital', 'Nobody Knows', 'Apex Staffing'], i: [tags('ai', 'tech'), tags('fin'), tags('tech', 'fin'), tags('health'), 0, tags('tech')],
+    r: [0, 1, 2, 3, 4, 5].map(n => ['Product Manager', n, 'Newark, NJ', 'nj', 0, n, `https://example.com/i${n}`, 2, 0, 0, 0, '']) };
+  const ads = S.ads([file], []), shown = industries => S.filter(ads, { ...base, where: 'all', industries }).map(a => a.company);
+  assert.deepStrictEqual(shown(''), file.c);
+  assert.deepStrictEqual(shown('ai'), ['Nvidia']);
+  assert.deepStrictEqual(shown('ai,tech,fin'), ['Nvidia', 'Chase', 'Stripe']);
+  assert.deepStrictEqual(shown('health,unsaid'), ['Oak Hospital', 'Nobody Knows']);
+  assert.deepStrictEqual(shown('staff'), ['Apex Staffing']);
+  assert.deepStrictEqual(S.industryTally(S.group(ads)).map(x => [x.id, x.jobs]), [['fin', 2], ['tech', 2], ['ai', 1], ['health', 1], ['staff', 1], ['unsaid', 1]]);
+  assert.strictEqual(S.ads([{ c: ['Old file'], r: [['Product Manager', 0, '', 'nj', 0, 1, 'https://example.com/old', 2, 0, 0, 0, '']] }], [])[0].trade, 0, 'files made before industries still load');
 });

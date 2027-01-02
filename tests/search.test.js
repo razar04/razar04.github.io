@@ -284,7 +284,7 @@ test('rank words that name the job stay in it, and a numeral sets the level', ()
   assert.deepStrictEqual(got('Principal Engineer'), [null, 'Principal Engineer']);
   assert.deepStrictEqual(got('Senior Principal Engineer'), ['senior', 'Principal Engineer']);
   assert.strictEqual(S.parse('Product Analyst II').level, 'mid');
-  assert.strictEqual(S.parse('Accountant I').level, 'mid');
+  assert.strictEqual(S.parse('Accountant I').level, 'early');
   assert.strictEqual(S.parse('Solutions Architect III').level, 'senior');
   assert.strictEqual(S.parse('Product Manager IV').level, 'senior');
   assert.ok(!S.counts(S.parse('Lead Generation Manager'), false)('US Market Lead, Demand Generation Manager'), 'the two words apart are another job');
