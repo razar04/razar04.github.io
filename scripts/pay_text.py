@@ -28,9 +28,9 @@ NOT_PAY = re.compile(r"bonus|sign[- ]?on|referral|401|revenue|funding|raised|val
 LABEL = re.compile(r"(?<!bonus )(?<!commission )(?<!incentive )(?<!referral )(?<!retention )\b(?:salary|pay|payrate|compensation|wages?|(?:hiring|base|hourly|pay) (?:range|rate))(?: (?:range|rate|scale|band|description))?(?: \([^()$]{1,40}\))?\s?(?:is|:|-)?\s?$", re.I)
 SENTENCE = re.compile(r"[.!?)]\s")
 # figures that stand on their own line, in an ad that spoke of pay shortly before: by town ("McLean, VA: $111,200 - $126,900"), or in the form
-# hiring systems print them ("$150,000 - $175,000 USD")
+# hiring systems print them ("$150,000 - $175,000 USD", Google's "US: $240000 - $333000 (USD) + 25% bonus target")
 TOWN = re.compile(r"(?:[A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}, [A-Z]{2}|\bZone \w|\bTier \w)\s?:?\s?$")
-DOLLARS = re.compile(r"^\s?USD\b")
+DOLLARS = re.compile(r"^\s?\(?USD\b")
 SPOKEN = re.compile(r"\bsalar(?:y|ies)\b|\b(?:base|hourly|total)? ?pay\b|\bcompensation\b|\bhiring range\b", re.I)
 FAR = 900
 HOUR = re.compile(r"per hour|an hour|hourly|/\s?(?:hr|hour)\b|\bhr\.", re.I)
@@ -60,9 +60,9 @@ def amount(digits, k):
     return float(digits.replace(",", "")) * (1000 if k else 1)
 
 
-# "Minimum $133,827 Midpoint $177,320 Maximum $220,792", "Pay Range - Start: $70,320.00 Pay Range - End: $105,480.00"
-LABELLED = re.compile(r"\b(?:minimum|min|start|low(?: end)?)\b[^$\w]{0,8}(?:USD\s?)?\$\s?" + NUMBER + r"[^$]{0,45}(?:\b(?:median|midpoint|mid)\b[^$\w]{0,8}\$\s?[\d,.]+[^$]{0,45})?"
-                      r"\b(?:maximum|max|end|high(?: end)?)\b[^$\w]{0,8}(?:USD\s?)?\$\s?" + NUMBER, re.I)
+# "Minimum $133,827 Midpoint $177,320 Maximum $220,792", "Minimum Posting Range: $24.08 Maximum Posting Range: $40.15", "Pay Range - Start: $70,320.00 Pay Range - End: $105,480.00"
+LABELLED = re.compile(r"\b(?:minimum|min|start|low(?: end)?)\b(?: posting range)?[^$\w]{0,8}(?:USD\s?)?\$\s?" + NUMBER + r"[^$]{0,45}(?:\b(?:median|mid[- ]?point|mid)\b[^$\w]{0,8}\$\s?[\d,.]+[^$]{0,45})?"
+                      r"\b(?:maximum|max|end|high(?: end)?)\b(?: posting range)?[^$\w]{0,8}(?:USD\s?)?\$\s?" + NUMBER, re.I)
 # "the current range for this role is $91,800.00 $223,700.00": the dash was lost
 BESIDE = re.compile(r"\$\s?" + NUMBER + r"\s(?:USD\s)?\$\s?" + NUMBER)
 RANGE_WORD = re.compile(r"\brange\b[^$]{0,60}$", re.I)
@@ -78,6 +78,20 @@ EXTRA = re.compile(r"additional|\bextra\b|differential|overtime|\bsav(?:e|es|ing
 EXTRA_AFTER = re.compile(r"^[^.;$]{0,28}(?:bonus|stipend|allowance|tuition|commissions? only|differential|towards?|\bon (?:insurance|your)|reimburs|\bin (?:sales|revenue|funding|assets|premium|benefits|equity|stock|savings)|budget|deductible|match|signing|sign-on)", re.I)
 AT_LEAST = re.compile(r"(?:starting|starts?|begin\w*|from|minimum|min|at least|no less than)(?:\W{1,3}(?:at|pay|salary|wage|rate|is|of|hourly|base|hiring)){0,4}\W{0,4}$", re.I)
 AT_MOST = re.compile(r"(?:up to|maximum|max|as (?:much|high) as|potential(?: of)?)(?:\W{1,3}(?:of|is))?\W{0,4}$", re.I)
+
+
+# "Salary Range = 145,000 - 235,000 USD Annual", "Base salary range of 88,000-94,000 per year": no dollar sign, so both the word before and the one after are asked for
+BARE = re.compile(r"\b(?:salary|pay|compensation)\b[^.;!?$\d]{0,70}(?<![\d,.])(\d{2,3},\d{3})(?:\.\d\d)?\s?(?:USD\s?)?(?:-{1,2}|[\u2010-\u2015]|to\b)\s?(\d{2,3},\d{3})(?:\.\d\d)?(?![\d,])\s?"
+                  r"(?:USD\b|U\.?S\.? dollars|per (?:year|annum)\b|annual|a year\b|/\s?y(?:ea)?r\b)", re.I)
+
+
+def bare(text):
+    """(low, high, "YEAR") from a range written without a dollar sign, or None."""
+    for match in BARE.finditer(text):
+        low, high = amount(match[1], ""), amount(match[2], "")
+        if LOWEST <= low <= high <= HIGHEST and high <= 3 * low and not NOT_PAY.search(match.group(0)) and not OTHER_BEFORE.search(text[:match.start(1)][-30:]):
+            return low, high, "YEAR"
+    return None
 
 
 def single(text):
@@ -156,8 +170,10 @@ def one(text, match):
 def read(text):
     """(low, high, period) for the pay an ad states, or None. Ranges that overlap the first one (one per state,
     or per level) widen it; a range that does not overlap it is a different thing and is ignored."""
-    if not text or "$" not in text and "&#36;" not in text:
+    if not text:
         return None
+    if "$" not in text and "&#36;" not in text:
+        return bare(plain(text).replace("**", "")) if "USD" in text or "year" in text or "annu" in text.lower() else None
     text = plain(text).replace("**", "")
     found = None
     beside = (m for m in BESIDE.finditer(text) if RANGE_WORD.search(text[max(0, m.start() - 110):m.start()]) or AN_HOUR.search(text[m.end():m.end() + 20]) or A_YEAR.search(text[m.end():m.end() + 20]))
@@ -171,4 +187,4 @@ def read(text):
             low, high = min(found[0], got[0]), max(found[1], got[1])
             if high <= 3 * low:
                 found = (low, high, found[2])
-    return found or single(text)
+    return found or bare(text) or single(text)

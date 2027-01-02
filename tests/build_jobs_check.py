@@ -115,6 +115,15 @@ assert build_jobs.yearly(600000, 700000, "USD", "YEAR", "Anesthesia Medical Dire
 import listings
 assert listings.level("Title IV Specialist") == listings.level("Title Specialist") != listings.level("Engineer IV")
 assert pay_text.read("Salary Range - $180 - $190") is None
+# the forms large employers' own systems print: Google, PG&E, WEC Energy
+assert pay_text.read("Individual pay is determined by factors including job-related skills, experience, and relevant education or training.\nUS: $240000 - $333000 (USD) + 25% bonus target + equity + benefits") == (240000, 333000, "YEAR")
+assert pay_text.read("A reasonable salary range is: Bay Area Minimum: $140,000 Bay Area Mid-Point: $189,000 Bay Area Maximum: $238,000") == (140000, 238000, "YEAR")
+assert pay_text.read("End Date: 01/08/2027 Minimum Posting Range: $24.08 Maximum Posting Range: $40.15 The pay range reflects") == (24.08, 40.15, "HOUR")
+assert pay_text.read("Salary Range = 145,000 - 235,000 USD Annual + Benefits + Bonus") == (145000, 235000, "YEAR")
+assert pay_text.read("Compensation * Base salary range of 88,000-94,000 per year * Target bonus 10%") == (88000, 94000, "YEAR")
+assert pay_text.read("Compensation is fair. You will serve 10,000 - 20,000 customers a year") is None
+assert pay_text.read("The pay range is 120,000 - 140,000 CAD per year") is None and pay_text.read("Salary range 30,000 - 300,000 USD") is None
+assert pay_text.read("We manage assets. US: $240000 - $333000 (USD) raised so far") is None, "nothing says this is pay"
 assert pay_text.read("Pay: $180 - $190 per hour") == (180.0, 190.0, "HOUR")
 assert pay_text.read("The salary range in Canada is CA$120,000 - CA$140,000 per year.") is None
 assert pay_text.read("Salary: CAD $90,000 - $110,000 per year.") is None and pay_text.read("salary (cad): $90,000 - $110,000 per year.") is None

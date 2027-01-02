@@ -49,15 +49,14 @@ import listings
 import parquet_columns
 import pdf_reader
 import pay_text
-import people
 import places
+import reading
 import redated
 import roles
 import skills
 import stores
 import undated
 import words
-import years
 
 URL = "https://storage.stapply.ai/jobs/v1/all.parquet"
 OUT = Path(__file__).resolve().parent.parent / "market" / "data" / "jobs"
@@ -272,23 +271,32 @@ KINDS = {"PART_TIME": "p", "CONTRACT": "c", "TEMPORARY": "t"}          # the hir
 
 
 RENAMED = coverage.renamed()
+PAY_LEFT_OUT = {"meta", "tiktok", "bytedance"}        # their ads list pay in a part of the page the source does not pass on
 
 
-def collect(records, cities, today, earlier=None, reader=None, watched=None, shown_as=None):
+def collect(records, cities, today, earlier=None, reader=None, watched=None, shown_as=None, workers=1):
     """records: (system, title, employer, location, locations JSON, remote flag, link, posted, pay low, pay high,
     currency, period, text or None, kind of employment or nothing). earlier: {code: the earlier date} of ads whose date was moved (scripts/redated.py).
     reader: gathers what tells an employer's industry (scripts/industries.py). watched: {code: (day first seen, whether that
     tells its age)} of the ads with no posting date, and shown_as: {employer: its name on the page} of those let in (scripts/undated.py).
+    workers: how many processors read the texts, None for all there are (scripts/reading.py).
     Returns the ads, newest first, one per employer, title and place."""
     found, where_of, earlier = {}, {}, earlier or {}
-    for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text, *kind in records:
-        given = title or ""
-        undated_ad = not posted
-        if undated_ad and (system not in undated.SYSTEMS or company not in (shown_as or {}) or undated.abroad(location)):
-            continue
-        company, title = shown_as[company] if undated_ad else RENAMED.get(employer(company), employer(company)), tidy(title or "")
+
+    def wanted(record):
+        """(title, employer, text) as the page has them, or None for an ad that has no place on it."""
+        system, title, company, location, _, _, url, posted, *_ = record
+        if not posted and (system not in undated.SYSTEMS or company not in (shown_as or {}) or undated.abroad(location)):
+            return None
+        name = employer(company) if posted else shown_as[company]
+        company, title = RENAMED.get(name, name), tidy(title or "")
         if system in SKIP_SOURCES or not company or not title or not office(title) or stores.floor(title, company) or not (url or "").startswith(("https://", "http://")):
-            continue
+            return None
+        return title, company, record[12]
+
+    for record, (title, company, text), (said, shows) in reading.ahead(records, wanted, workers):
+        system, given, _, location, structured, flag, url, posted, low, high, currency, period, _, *kind = record
+        undated_ad = not posted
         if undated_ad:
             began, sure = (watched or {}).get(undated.key(url), (redated.number(today), 0))
             age = redated.number(today) - began
@@ -314,12 +322,12 @@ def collect(records, cities, today, earlier=None, reader=None, watched=None, sho
             remote = True
         pay, source = yearly(low, high, currency, period, title), 1
         if not pay:
-            got = pay_text.read(text) if text else None
+            got = said.pay
             pay, source = (yearly(got[0], got[1], "USD", got[2], title) if got else None), 2
-            if pay and pay_text.filing(pay_text.plain(text)):
+            if pay and said.filing:
                 pay, source = (0, 0, ""), 3       # the ad states a figure, but it is a visa filing's, not an offer
         if not pay:
-            pay, source = (0, 0, ""), 4 if any(v and v >= 7 for v in (low, high)) or text and "$" in text and pay_text.mentions(pay_text.plain(text)) else 0 if text else 5
+            pay, source = (0, 0, ""), 4 if any(v and v >= 7 for v in (low, high)) or said.mentions or system in PAY_LEFT_OUT else 0 if text else 5
         # a title can say where the job is, against the listing or where the listing says nothing
         if ON_SITE.search(title):
             remote = False
@@ -342,7 +350,7 @@ def collect(records, cities, today, earlier=None, reader=None, watched=None, sho
         key = (plain(company), roles.norm(title), tuple(states), remote, place, only)
         was = found.get(key)
         shown = max(age, 0)
-        before = earlier.get(redated.key(url, given)) if earlier and not undated_ad else None
+        before = earlier.get(redated.key(url, given or "")) if earlier and not undated_ad else None
         first = (today - redated.DAY0).days - before if before else 0
         first = first if first - shown >= redated.GAP else 0
         age = max(shown, min(first, DAYS))
@@ -351,15 +359,12 @@ def collect(records, cities, today, earlier=None, reader=None, watched=None, sho
             shown, age = (shown, age) if sure else (NO_DATE, DAYS)     # no known age: kept, and after everything that has one
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
-        said = pay_text.plain(text) if text else ""
-        asks = years.read(said)
+        asks, told = said.years, said.facts
         if reader:
-            reader.add(company, title, said)
-        told = facts.read(said) if said else {"n": 1}         # no text came with the ad, so nothing can be said of it
+            reader.add(company, title, said.about)
         if kind and KINDS.get(kind[0]):
             told["k"] = KINDS[kind[0]]
-        shows = tuple(skills.read(title, said, company))      # only for the copy that is kept
-        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company, asks), pay[0], pay[1], source, pay[2], shows, only, people.read(said), first, shown if first else 0, asks or 0, tuple(() if other and not remote else named), told)
+        found[key] = Ad(company, title, place, tuple(states), remote, age, url, listings.level(title, company, asks), pay[0], pay[1], source, pay[2], shows, only, said.people, first, shown if first else 0, asks or 0, tuple(() if other and not remote else named), told)
     names = one_name(ad.company for ad in found.values())
     # newest first; ads of the same day in a fixed mixed order, so no employer leads for its place in the alphabet
     kept = stores.branches([ad._replace(company=names[plain(ad.company)]) for ad in found.values()], roles.norm)
@@ -804,7 +809,7 @@ def main(argv=None):
         if swept:
             print(f"::warning title=Posting dates all moved at once::{', '.join(sorted(swept))}: these ads are not marked as re-dated")
         reader = industries.Reader()
-        ads, renamed = joined(collect(records, cities, args.today, earlier, reader, watched, shown_as))
+        ads, renamed = joined(collect(records, cities, args.today, earlier, reader, watched, shown_as, None))
         print(f"read {len(ads):,} ads in {time.time() - started:.0f}s; {len(renamed)} employers were listed under two names", flush=True)
         positions = geo.positions(OUT / "cities.json", args.towns)
 

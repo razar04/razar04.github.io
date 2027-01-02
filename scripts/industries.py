@@ -99,7 +99,7 @@ class Reader:
     def score(self, company):
         """{industry: score} by the word model."""
         total = list(self.base)
-        for word in self.seen.get(self.core(company), (0, 0, ()))[2]:
+        for word in sorted(self.seen.get(self.core(company), (0, 0, ()))[2]):          # in one order, so that a close call falls the same way every day
             for place, weight in self.weights[word]:
                 total[place] += weight
         return dict(zip(self.codes, total))
