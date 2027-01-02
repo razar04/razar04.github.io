@@ -139,7 +139,7 @@ Belden
 Benchmark Electronics
 Berkshire Hathaway = Berkshire Hathaway Energy; Berkshire Hathaway Specialty Insurance; as BNSF; as NetJets; as Lubrizol Corporation; as PacifiCorp
 Best Buy
-Bio-Rad
+Bio-Rad = Bio-Rad Laboratories
 Biogen
 BJ's Wholesale Club
 Blackrock
@@ -421,7 +421,7 @@ Fannie Mae
 Farmers Insurance
 Fastenal
 Federal Reserve = Federal Reserve System
-Federated Insurance
+Federated Insurance = Federated Mutual Insurance
 FedEx
 FedEx Freight
 Ferguson Enterprises
@@ -515,7 +515,7 @@ Guess
 Guidehouse
 Gusto
 GXO Logistics
-H&R Block
+H&R Block = H&R Block Management
 H-E-B
 H.B. Fuller
 Halliburton
@@ -571,7 +571,7 @@ IKEA
 Illinois Tool Works
 Illumina
 Incyte
-Indeed
+Indeed = Indeed.com
 Infosys
 Ingersoll Rand
 Ingles Markets
@@ -611,7 +611,7 @@ JPMorgan Chase
 K. Hovnanian Homes
 Kaiser Aluminum = Kaiser Aluminum Warrick
 Kaiser Permanente
-KB Home
+KB Home = is Openings at KB Home
 KBR
 Kellanova
 Kelly Services
@@ -709,7 +709,7 @@ Medical Mutual of Ohio
 Medtronic
 Mercedes-Benz
 Merck & Co.
-Mercury Insurance
+Mercury Insurance = Mercury Insurance Services
 Meritage Homes
 Meta = Meta Platforms
 MetLife
@@ -1002,7 +1002,7 @@ Spotify
 Sprouts Farmers Market
 Squarespace
 SS&C Technologies
-Stagwell
+Stagwell = Stagwell Global
 Stanley Black & Decker
 Starbucks
 State Farm = State Farm Insurance
@@ -1169,7 +1169,7 @@ Werner Enterprises
 WESCO International
 West Monroe
 West Pharmaceutical Services
-Western & Southern
+Western & Southern = Western & Southern Financial Group; Western & Southern Life
 Western Alliance Bank
 Western Digital
 Western Midstream = Western Midstream Operating, LP

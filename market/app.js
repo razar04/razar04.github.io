@@ -938,7 +938,10 @@ async function wireMine() {
 }
 /* why a company shows nothing: its ads carry no date, or it is not in the source at all */
 const inGroup = (gaps, group, name) => !!gaps && gaps.majors[group].some(x => S.plainName(x) === S.plainName(name));
-const whyNone = (name, gaps) => (inGroup(gaps, 'undated', name) ? 'In the data, but with no office job here right now' : 'No office job here right now');
+const downSince = gaps => new Date(`${gaps.down.since}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+/* its hiring site went down with iCIMS. True to say after it is back too, until its jobs arrive and the daily build drops it */
+const downSaid = gaps => `Its hiring site went down on ${downSince(gaps)}. It runs on iCIMS, a hiring system many companies use, which went offline that day after a security incident. Its jobs should return here once its site is back.`;
+const whyNone = (name, gaps) => (gaps && S.downFirm(gaps.down, name) ? `Its hiring site went down on ${downSince(gaps)}` : inGroup(gaps, 'undated', name) ? 'In the data, but with no office job here right now' : 'No office job here right now');
 function wireFollow() {
   const form = app.querySelector('form.follow');
   if (!form) return;
@@ -958,13 +961,13 @@ function wireFollow() {
     if (!text) return input.focus();
     const [found, gaps] = await Promise.all([firmHints(text, 5), jobFile('firms.json').catch(() => null)]);
     if (found[0] && found[0].plain === S.plainName(text)) return add(found[0].name);
-    const known = inGroup(gaps, 'undated', text) || inGroup(gaps, 'missing', text);
+    const down = gaps && S.downFirm(gaps.down, text), known = down || inGroup(gaps, 'undated', text) || inGroup(gaps, 'missing', text);
     /* several could be meant, or none of them: "Google" is not "Google Operations Center" */
     if (found.length && !known) { input.focus(); return show(found.map((f, i) => firmOption(f, `f${i}`)).join('') + `<li role="option" aria-selected="false" data-firm="${esc(text)}">None of these: follow “${esc(text)}”</li>`); }
     /* not here today: kept under the name typed, and it shows up by itself if its jobs ever arrive */
-    follow(text); firmsOpen = true; render();
+    follow(down ? down.as : text); firmsOpen = true; render();
     const say = app.querySelector('#follownote');
-    if (say) say.innerHTML = `<b>${esc(text)} ${inGroup(gaps, 'undated', text) ? 'has no office job here right now' : 'is not in the data right now'}.</b> You are following it, and its jobs will show here if they arrive.`;
+    if (say) say.innerHTML = down ? `<b>${esc(down.name)} has no jobs here right now.</b> ${downSaid(gaps)} You are following it, so you will see them.` : `<b>${esc(text)} ${inGroup(gaps, 'undated', text) ? 'has no office job here right now' : 'is not in the data right now'}.</b> You are following it, and its jobs will show here if they arrive.`;
   });
 }
 /* which companies are in the data, the large ones that are not, and the whole list to download */
@@ -984,19 +987,20 @@ async function wireCompanies() {
     if (text.length < 2) return void (found.innerHTML = '');
     const [hits, gaps] = await Promise.all([firmHints(text, 8), data.catch(() => null)]);
     if (turn !== latest) return;
-    const near = g => (gaps ? gaps.majors[g].filter(x => S.plainName(x).startsWith(S.plainName(text))) : []), undated = near('undated'), missing = near('missing');
-    found.innerHTML = `${hits.length ? `<ul class="tracker firms">${hits.map(f => row(f.name, f.n)).join('')}</ul>` : ''}
+    const near = g => (gaps ? gaps.majors[g].filter(x => S.plainName(x).startsWith(S.plainName(text))) : []), undated = near('undated'), down = gaps && !hits.some(f => f.plain === S.plainName(text)) ? S.downFirm(gaps.down, text, 0) : null, missing = near('missing').filter(x => !gaps || !S.downFirm(gaps.down, x));
+    found.innerHTML = `${down ? `<p><b>${esc(down.name)}</b> has no jobs here right now. ${downSaid(gaps)} ${followButton(down.as)}</p>` : ''}${hits.length ? `<ul class="tracker firms">${hits.map(f => row(f.name, f.n)).join('')}</ul>` : ''}
       ${undated.length ? `<p><b>${esc(undated.join(', '))}</b>: in the data, but no office job fits here today.</p>` : ''}${missing.length ? `<p><b>${esc(missing.join(', '))}</b>: not in the data today.</p>` : ''}
-      ${hits.length || undated.length || missing.length || text.length < 3 ? '' : `<p>No match for “${esc(text)}”. It may have no office job from the last ${meta.days} days, post under another name, or use a hiring system the data does not read.</p>`}`;
+      ${hits.length || down || undated.length || missing.length || text.length < 3 ? '' : `<p>No match for “${esc(text)}”. It may have no office job from the last ${meta.days} days, post under another name, or use a hiring system the data does not read.</p>`}`;
   });
   try {
-    const { top, majors } = await data;
+    const { top, majors, down } = await data, offline = down ? down.large.map(([name]) => name) : [], unread = majors.missing.filter(name => !offline.includes(name));
     if (mine !== token) return;
     const all = majors.included.length + majors.undated.length + majors.missing.length;
     const names = list => `<p class="names">${list.map(esc).join(' · ')}</p>`;
     app.querySelector('#firmreport').innerHTML = `<section class="panel"><h2>Large companies, checked every day</h2>
         <p>Of ${num(all)} large and well-known employers looked for, the Fortune 1000 among them, <b>${num(majors.included.length)}</b> are here today (${Math.round(majors.included.length / all * 100)}%).</p>
-        <details><summary>Not in the data: ${num(majors.missing.length)}</summary>${names(majors.missing)}<p class="fine">They may be hiring: their hiring systems are not read yet, or they post under a name this check does not know.</p></details>
+        ${offline.length ? `<details><summary>Hiring site down since ${downSince({ down })}: ${num(offline.length)}</summary>${names(offline)}<p class="fine">Their sites run on iCIMS, a hiring system that went offline that day after a security incident (<a href="https://icimsstatuspage.statuspage.io/" target="_blank" rel="noopener">its updates</a>). So do about ${num(Math.round(down.other.length / 100) * 100)} smaller employers’. Their jobs should return here as the sites come back.</p></details>` : ''}
+        <details><summary>Not in the data: ${num(unread.length)}</summary>${names(unread)}<p class="fine">They may be hiring: their hiring systems are not read yet, or they post under a name this check does not know.</p></details>
         ${majors.undated.length ? `<details><summary>In the data, no office job today: ${num(majors.undated.length)}</summary>${names(majors.undated)}<p class="fine">What they list today is store, trade or other work Bearings leaves out, or is under a name that may not be theirs.</p></details>` : ''}
         <details><summary>Here today: ${num(majors.included.length)}</summary>${names(majors.included.map(([name, as]) => (S.plainName(name) === S.plainName(as) ? name : `${name} (${as})`)))}</details></section>
       <section class="panel"><h2>Most office jobs right now</h2><ul class="tracker firms">${top.filter(([name]) => !S.isAgency(name)).slice(0, 25).map(([name, n]) => row(name, n)).join('')}</ul></section>`;
@@ -1694,6 +1698,11 @@ async function results(options) {
   draw(header, parsed.ambiguous ? empty(parsed, list) : (none || atFirms(state) ? '' : tabsBar()) + `<div class="tab" data-view="${state.t}">${body}</div>`, options);
   document.title = `${parsed.kind === 'firm' ? `Jobs at ${parsed.name}` : `${crowd ? `Jobs${crowd}` : `${parsed.name} jobs`}${atText()}`} ${whereSaid()} · ${NAME}`;
   if (parsed.kind === 'words' && !firms.length) offerFirms(exact.length, mine);
+  if (firms.length === 1 && !state.f && !month.length) {
+    const gaps = await jobFile('firms.json').catch(() => null), down = gaps && S.downFirm(gaps.down, firms[0]);
+    if (mine !== token) return;
+    if (down) sayDown(down, gaps, 0);
+  }
   if (state.f) { seenMine(); }
   if (state.t === 'jobs' && !cards.length && !near && !parsed.ambiguous) nearby(parsed, mine);
   if (app.querySelector('#also')) alsoSearch(parsed, mine);          // only a short list has the row, and pays for its files
@@ -1708,11 +1717,20 @@ async function offerFirms(found, mine) {
   const chip = (name, n) => `<button type="button" class="chip" data-set='${esc(JSON.stringify({ ...FRESH, q: '', c: name, t: 'jobs' }))}'>${esc(name)} <small>${plural(n, 'job')}</small></button>`;
   if (hit && at) { at.innerHTML = `<button type="button" class="chip" data-set='${esc(JSON.stringify({ ...FRESH, q: '', c: hit, t: 'jobs' }))}'>See every job at ${esc(hit)}</button>`; at.hidden = false; }
   if (hit || !at) return;
-  const gaps = await jobFile('firms.json').catch(() => null), why = inGroup(gaps, 'undated', state.q) ? 'it has no office job here right now' : inGroup(gaps, 'missing', state.q) ? 'its jobs are not in the data right now' : '';
+  const gaps = await jobFile('firms.json').catch(() => null), down = gaps && S.downFirm(gaps.down, state.q, found), why = inGroup(gaps, 'undated', state.q) ? 'it has no office job here right now' : inGroup(gaps, 'missing', state.q) ? 'its jobs are not in the data right now' : '';
   if (mine !== token) return;
+  if (down) return sayDown(down, gaps, found, S.nearFirms(rows, state.q).map(f => chip(f.name, f.n)));
   if (why) { at.innerHTML = `<b>${esc(titled(state.q))}</b>: ${why}. <a href="?t=companies" data-tab="companies">Which companies are here?</a>`; at.hidden = false; return; }
   const near = found ? [] : S.nearFirms(rows, state.q);
   if (near.length) { at.innerHTML = `<span class="fine">Looking for a company?</span> ${near.map(f => chip(f.name, f.n)).join(' ')}`; at.hidden = false; }
+}
+
+/* why there is nothing from a company whose hiring site is down: in place of "no match" when the list is empty, else above it */
+function sayDown(firm, gaps, found, near = []) {
+  const box = found ? null : app.querySelector('.tab .empty'), at = app.querySelector('#firm');
+  const also = near.length ? `<span class="fine">Looking for another company?</span> ${near.join(' ')}` : '';
+  if (box) box.innerHTML = `<h2>No ${esc(firm.name)} jobs here right now</h2><p>${downSaid(gaps)}</p><p>${followButton(firm.as)}</p>`;
+  if (at) { at.innerHTML = box ? also : `<b>${esc(firm.name)}</b> has no ads of its own here right now. ${downSaid(gaps)}`; at.hidden = !at.innerHTML; }
 }
 
 /* a role as the market figures and government pay read it */
@@ -1864,6 +1882,7 @@ function wireRunway() {
 /* ---------- drawing ---------- */
 const method = () => `<div class="method"><h1 tabindex="-1">About the data</h1>
   <h2>Jobs</h2><p>Ads from the last ${meta.days} days on employers’ own hiring systems, gathered daily by the open <a href="https://github.com/stapply-ai/ats-scrapers" target="_blank" rel="noopener">ats-scrapers</a> dataset. This is a large part of the market, not all of it: many employers use systems it does not read, and Indeed and LinkedIn carry ads it does not. <a href="?t=companies" data-tab="companies">See which companies are here</a>.</p>
+  ${meta.down ? `<p><b>Hiring sites that are down.</b> iCIMS, a hiring system many companies use, went offline on December 17, 2026 after a security incident (<a href="https://icimsstatuspage.statuspage.io/" target="_blank" rel="noopener">its updates</a>). ${num(meta.down[0])} large companies and about ${num(Math.round(meta.down[1] / 100) * 100)} smaller ones have no jobs here because of it. Their old ads are not shown, since the links do not open. Their jobs return by themselves as the sites come back.</p>` : ''}
   <p><b>No posting date.</b> Google, Meta, Tesla and many other large employers use systems that give none. Their jobs are open today, so they are here, and each says “No posting date”${meta.undated ? ` (${num(meta.undated)} today)` : ''}. Their age is not known, so they come after the jobs of the last two weeks, never count as new, and are left out when you pick fewer than ${meta.days} days. Bearings writes down the day it first sees each one. Ads that turn up after that say “First seen 3 days ago” and are treated like any other. Smaller employers that give no date are left out.</p>
   <p><b>Old ads with a new date.</b> Some employers put today’s date on an ad that has been up for weeks. Bearings has kept the dates of every ad since ${day(meta.dates_since)}. When an ad’s date has jumped by a week or more, its card says so, like “Posted 2 days ago · earlier date: Oct 1”, and it does not count as new${meta.redated ? ` (${num(meta.redated)} ads today)` : ''}. That is not proof of a fake job: a role can reopen, and some hiring systems change dates by themselves. An ad taken down and posted again under a new link is not caught.</p>
   <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up. Staffing and recruiting firms are labeled and left out of the employer ranking; they are known by name, so some will be missed.</p>

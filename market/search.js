@@ -747,9 +747,24 @@ function nearFirms(rows, typed, limit = 5) {
     .sort((a, b) => joined(b.plain, want) - joined(a.plain, want) || want.startsWith(b.plain) - want.startsWith(a.plain) || b.n - a.n).slice(0, limit);
 }
 
+/* A company whose hiring site went down with iCIMS (scripts/outage.py), as {name, as: the spelling its ads use}, or null.
+   Without found, by its whole name. With found, how many jobs the same words found as a title: a company named like a
+   common title word is passed over, and when little or nothing was found a part of the name will do ("Ulta", "Schwab"). */
+function downFirm(down, typed, found = null) {
+  const want = plainName(typed);
+  if (!down || !want) return null;
+  const firm = (name, as = name) => ({ name, as, plain: plainName(name) });
+  const large = down.large.map(([name, as]) => firm(name, as)), same = large.find(f => f.plain === want || plainName(f.as) === want);
+  if (same || found >= 50) return same || null;
+  const other = down.other.map(name => firm(name)), all = [...large, ...other];
+  const exact = other.find(f => f.plain === want);
+  if (exact || found === null || want.length < 4) return exact || null;
+  return all.find(f => f.plain.startsWith(`${want} `)) || (found ? null : large.find(f => f.plain.startsWith(want)) || large.find(f => ` ${f.plain} `.includes(` ${want} `))) || null;
+}
+
 const hasJobWords = title => inJobWords(title).size > 0;
 
-return { setTowns, knowsTowns: () => towns.length > 0, town, readTown, townsNear, findTowns, placeTest, MILES, together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, plainName, skillNumber: id => NUMBER.get(id), skillByNumber: n => SKILLS[n].name, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, COVERED_BY, INDUSTRIES, industryList, industriesOf, industryTally, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
+return { setTowns, knowsTowns: () => towns.length > 0, town, readTown, townsNear, findTowns, placeTest, MILES, together, atFirms, levelsIn, firmPay, firmFile, firmNames, findFirms, firmTyped, nearFirms, downFirm, plainName, skillNumber: id => NUMBER.get(id), skillByNumber: n => SKILLS[n].name, stamp, hideKeys, isHiddenAd, hiddenAfter, sameAd, words, parse, levelOf, hasJobWords, plan, ads, filter, group, spread, closeness, counts, wholeRole, payStats, companies, byState, COVERED_BY, INDUSTRIES, industryList, industriesOf, industryTally, respell, obvious, sectorFor, LEVEL_GROUPS, behind,
   isAgency, arrange, postedSince, workMode, skillTally, preview, related, FEW, chosenSkills, skillName, skillCount, rarest, findSkills, exactSkill, readSkills, skillAds, linkFiles, addLinks, byRole, paired, skillOrder, bestOrder, MOST };
 };
 

@@ -46,6 +46,7 @@ import facts
 import industries
 import geo
 import listings
+import outage
 import parquet_columns
 import pdf_reader
 import pay_text
@@ -772,6 +773,14 @@ def every_date(path):
         yield from batch
 
 
+def back_on(path, systems):
+    """The US employers with an ad from one of these hiring systems in the dataset today, however old the ad."""
+    import duckdb
+    return {company for company, in duckdb.connect().execute(
+        "select distinct company from read_parquet(?) where list_contains(?, ats_type) and country_iso = 'US' and company is not null and not coalesce(is_stale, false)",
+        [str(path), list(systems)]).fetchall()}
+
+
 def dateless(path):
     """(system, employer, link) of every US office ad that gives no posting date."""
     import duckdb
@@ -805,6 +814,7 @@ def main(argv=None):
         seen, watched = undated.update(redated.load(OUT, undated.LIVE, undated.FILE), without, args.today)
         shown_as = undated.names({company for system, company, _ in without if system in undated.SYSTEMS}, employer)
         cities, records = read(columns, args.today, shown_as)
+        back = {RENAMED.get(employer(company), employer(company)) for company in back_on(columns, outage.SYSTEMS)}
         history, earlier, swept = redated.update(redated.load(OUT), every_date(columns), args.today, redated.seed())
         if swept:
             print(f"::warning title=Posting dates all moved at once::{', '.join(sorted(swept))}: these ads are not marked as re-dated")
@@ -815,6 +825,10 @@ def main(argv=None):
 
     files = index(ads, args.today, undated={company for _, company, _ in without}, positions=positions, reader=reader)
     files["meta.json"]["renamed"] = renamed
+    offline = outage.down(args.today, files["firms.json"]["majors"]["missing"], {ad.company for ad in ads if ad.level}, back, plain)
+    if offline:
+        files["firms.json"]["down"] = offline
+        files["meta.json"]["down"] = [len(offline["large"]), len(offline["other"])]
     files["dates.bin"] = redated.pack(history)
     files[undated.FILE] = redated.pack(seen)
     files.update(pdf_reader.files(OUT))
@@ -823,6 +837,8 @@ def main(argv=None):
     before, now = OUT / "firms.json", files["firms.json"]["majors"]
     gone = coverage.lost(json.loads(before.read_text(encoding="utf-8"))["majors"] if before.exists() else None, now)
     print(f"large employers: {len(now['included'])} here, {len(now['undated'])} without dates, {len(now['missing'])} not in the source")
+    if offline:
+        print(f"hiring sites down with iCIMS: {len(offline['large'])} large employers and {len(offline['other']):,} others; {len(back):,} employers on it have ads")
     if gone:
         print(f"::warning title=Large employers gone since the last run::{', '.join(gone)}")       # shown on the run's page on GitHub
     size = write(OUT, files)
