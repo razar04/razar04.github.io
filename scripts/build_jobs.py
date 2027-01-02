@@ -1,5 +1,5 @@
-"""Builds the job search behind the page: every US office job ad of the last 30 days from an open dataset of
-company hiring sites, cut into small files by the words in the title, so a browser fetches only what a search needs.
+"""Builds the job search behind the page: every US office job ad of the last 30 days, and those of large employers whose
+systems give no date (scripts/undated.py), from an open dataset of company hiring sites, cut into small files by the words in the title, so a browser fetches only what a search needs.
 
     python scripts/build_jobs.py               # download, then write market/data/jobs/
     python scripts/build_jobs.py --cache DIR   # keep the download in DIR and reuse it
@@ -26,12 +26,14 @@ not be read and 5 when the ad's text has not reached the source yet, as with mos
 the ad gave it by the hour. Level is a position in listings.LEVELS. After those, when there are any: the skill numbers,
 then 1 if the ad says the job manages people or 2 if it says nobody reports to it (scripts/people.py), then, for an ad whose
 posting date was moved, how many days old its earlier date is (scripts/redated.py); "days old" is then the date it shows now.
+An ad with no posting date has -1 there, and its "days old" counts from the day it was first seen, or is -1 when that is not known.
 Then the years of experience the ad asks for (scripts/years.py), which also set the level where the title names none, and
 last its towns, by their place in cities.json.
   cities.json          every town, with its position and how many ads name it, for a search by city and distance
   fit.json             which skills each role's ads name, for the resume page; pdf/ is the program it reads a PDF with (scripts/pdf_reader.py)
   d/<n>.json           the facts shown by the Details button (scripts/facts.py), by a code of the ad's link
   dates.bin            the dates each ad has carried, read back by the next build
+  seen.bin             the ads with no posting date, and the day each was first seen, read back the same way
 
 Dataset: https://github.com/stapply-ai/ats-scrapers (CC0, except the text of the postings, which is not republished).
 """
@@ -53,6 +55,7 @@ import redated
 import roles
 import skills
 import stores
+import undated
 import words
 import years
 
@@ -262,26 +265,38 @@ def one_name(companies):
 # gives now, and age, which everything is sorted and counted by, goes by the earlier one (at most DAYS: it is still up).
 Ad = collections.namedtuple("Ad", "company title place states remote age url level low high source unit skills only team first shown years towns facts", defaults=((), 0, 0, 0, 0, (), None))
 dated = lambda ad: ad.shown if ad.first else ad.age
+NO_DATE = -1            # as "first": the ad gives no posting date, and "shown" counts from the day it was first seen, or is -1 too when that says nothing
 
 
 KINDS = {"PART_TIME": "p", "CONTRACT": "c", "TEMPORARY": "t"}          # the hiring system's own field; full time goes without saying
 
 
-def collect(records, cities, today, earlier=None, reader=None):
+RENAMED = coverage.renamed()
+
+
+def collect(records, cities, today, earlier=None, reader=None, watched=None, shown_as=None):
     """records: (system, title, employer, location, locations JSON, remote flag, link, posted, pay low, pay high,
     currency, period, text or None, kind of employment or nothing). earlier: {code: the earlier date} of ads whose date was moved (scripts/redated.py).
-    reader: gathers what tells an employer's industry (scripts/industries.py).
+    reader: gathers what tells an employer's industry (scripts/industries.py). watched: {code: (day first seen, whether that
+    tells its age)} of the ads with no posting date, and shown_as: {employer: its name on the page} of those let in (scripts/undated.py).
     Returns the ads, newest first, one per employer, title and place."""
     found, where_of, earlier = {}, {}, earlier or {}
     for system, title, company, location, structured, flag, url, posted, low, high, currency, period, text, *kind in records:
         given = title or ""
-        company, title = employer(company), tidy(title or "")
+        undated_ad = not posted
+        if undated_ad and (system not in undated.SYSTEMS or company not in (shown_as or {}) or undated.abroad(location)):
+            continue
+        company, title = shown_as[company] if undated_ad else RENAMED.get(employer(company), employer(company)), tidy(title or "")
         if system in SKIP_SOURCES or not company or not title or not office(title) or stores.floor(title, company) or not (url or "").startswith(("https://", "http://")):
             continue
-        try:
-            age = (today - dt.date.fromisoformat((posted or "")[:10])).days
-        except ValueError:
-            continue
+        if undated_ad:
+            began, sure = (watched or {}).get(undated.key(url), (redated.number(today), 0))
+            age = redated.number(today) - began
+        else:
+            try:
+                age = (today - dt.date.fromisoformat(posted[:10])).days
+            except ValueError:
+                continue
         if not -1 <= age <= DAYS:
             continue
         pairs = places.parts(structured)
@@ -327,10 +342,13 @@ def collect(records, cities, today, earlier=None, reader=None):
         key = (plain(company), roles.norm(title), tuple(states), remote, place, only)
         was = found.get(key)
         shown = max(age, 0)
-        before = earlier.get(redated.key(url, given)) if earlier else None
+        before = earlier.get(redated.key(url, given)) if earlier and not undated_ad else None
         first = (today - redated.DAY0).days - before if before else 0
         first = first if first - shown >= redated.GAP else 0
         age = max(shown, min(first, DAYS))
+        if undated_ad:
+            first = NO_DATE
+            shown, age = (shown, age) if sure else (NO_DATE, DAYS)     # no known age: kept, and after everything that has one
         if was and (age, not (pay[0] or pay[1])) >= (was.age, not (was.low or was.high)):     # the newest copy, or one that lists pay
             continue
         said = pay_text.plain(text) if text else ""
@@ -494,7 +512,7 @@ def firm_files(ads, undated=()):
     files["firms.json"] = {"n": len(ranked), "top": ranked[:100], "majors": coverage.report(dict(ranked), undated)}
     sheet = io.StringIO()
     out = csv.writer(sheet)
-    out.writerow(["Company", "Office jobs posted in the last 30 days"])
+    out.writerow(["Company", "Office jobs (last 30 days, or open with no posting date)"])
     out.writerows([["'" + name if name[0] in "=+-@" else name, n] for name, n in sorted(ranked, key=lambda row: row[0].lower())])
     files["companies.csv"] = "\ufeff" + sheet.getvalue()       # the mark makes Excel read accents right
     return files
@@ -591,8 +609,8 @@ def index(ads, today, split=SPLIT, own=OWN, undated=(), positions=None, reader=N
     states = collections.Counter(s for ad in ads for s in ad.states)
     files["meta.json"] = {
         "built": today.isoformat(), "days": DAYS, "jobs": len(ads), "employers": len({a.company for a in ads}),
-        "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads), "textless": sum("n" in (a.facts or ()) for a in ads),
-        "redated": sum(a.first > 0 for a in ads), "dates_since": redated.SINCE,
+        "paid": sum(a.source in (1, 2) for a in ads), "paid_text": sum(a.source == 2 for a in ads), "textless": sum("n" in (a.facts or ()) and a.first != NO_DATE for a in ads),
+        "redated": sum(a.first > 0 for a in ads), "dates_since": redated.SINCE, "undated": sum(a.first == NO_DATE for a in ads),
         "remote": sum(a.remote for a in ads), "states": dict(states), "names": listings.STATES,
         "words": counts, "split": sorted(cut), "buckets": sorted(file_name(p) for p in shared),
         "roles": {role: len(ids) for role, ids in by_role.items()},
@@ -713,8 +731,8 @@ def write(folder, files):
     return size
 
 
-def read(path, today):
-    """(cities, records) from the Parquet file. A file without the ad text gives pay from the pay fields only."""
+def read(path, today, known=()):
+    """(cities, records) from the Parquet file. known: the employers whose undated ads are wanted too. A file without the ad text gives pay from the pay fields only."""
     import duckdb                        # only this step needs it, so the tests run without it
     con = duckdb.connect()
     columns = {name for name, in con.execute("select name from parquet_schema(?)", [str(path)]).fetchall()}
@@ -728,10 +746,10 @@ def read(path, today):
     cursor = con.execute(
         "select ats_type, title, company, location, locations, is_remote, url, posted_at, "
         f"salary_min, salary_max, salary_currency, salary_period, {text}, {kind} from read_parquet(?) "
-        "where country_iso = 'US' and posted_at >= ? and posted_at < ? and not coalesce(is_stale, false) "
+        "where country_iso = 'US' and (posted_at >= ? and posted_at < ? or posted_at is null and list_contains(?, company)) and not coalesce(is_stale, false) "
         "and title is not null and company is not null and url is not null "
         "and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')",
-        [str(path), (today - dt.timedelta(days=DAYS)).isoformat(), (today + dt.timedelta(days=2)).isoformat(), OFFICE, NOT_OFFICE])
+        [str(path), (today - dt.timedelta(days=DAYS)).isoformat(), (today + dt.timedelta(days=2)).isoformat(), list(known), OFFICE, NOT_OFFICE])
 
     def records():
         while batch := cursor.fetchmany(20_000):
@@ -750,11 +768,11 @@ def every_date(path):
 
 
 def dateless(path):
-    """Employers with office ads that give no posting date. Those ads are left out, since nothing says they are recent."""
+    """(system, employer, link) of every US office ad that gives no posting date."""
     import duckdb
-    return [name for name, in duckdb.connect().execute(
-        "select distinct company from read_parquet(?) where country_iso = 'US' and posted_at is null and not coalesce(is_stale, false) "
-        "and company is not null and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')", [str(path), OFFICE, NOT_OFFICE]).fetchall()]
+    return duckdb.connect().execute(
+        "select ats_type, company, url from read_parquet(?) where country_iso = 'US' and posted_at is null and not coalesce(is_stale, false) "
+        "and company is not null and url is not null and regexp_matches(title, ?, 'i') and not regexp_matches(title, ?, 'i')", [str(path), OFFICE, NOT_OFFICE]).fetchall()
 
 
 def main(argv=None):
@@ -778,19 +796,22 @@ def main(argv=None):
             part.replace(columns)
             print(f"downloaded {size / 1e6:.0f} MB in {time.time() - started:.0f}s", flush=True)
         started = time.time()
-        cities, records = read(columns, args.today)
+        without = dateless(columns)
+        seen, watched = undated.update(redated.load(OUT, undated.LIVE, undated.FILE), without, args.today)
+        shown_as = undated.names({company for system, company, _ in without if system in undated.SYSTEMS}, employer)
+        cities, records = read(columns, args.today, shown_as)
         history, earlier, swept = redated.update(redated.load(OUT), every_date(columns), args.today, redated.seed())
         if swept:
             print(f"::warning title=Posting dates all moved at once::{', '.join(sorted(swept))}: these ads are not marked as re-dated")
         reader = industries.Reader()
-        ads, renamed = joined(collect(records, cities, args.today, earlier, reader))
+        ads, renamed = joined(collect(records, cities, args.today, earlier, reader, watched, shown_as))
         print(f"read {len(ads):,} ads in {time.time() - started:.0f}s; {len(renamed)} employers were listed under two names", flush=True)
-        undated = dateless(columns)
         positions = geo.positions(OUT / "cities.json", args.towns)
 
-    files = index(ads, args.today, undated=undated, positions=positions, reader=reader)
+    files = index(ads, args.today, undated={company for _, company, _ in without}, positions=positions, reader=reader)
     files["meta.json"]["renamed"] = renamed
     files["dates.bin"] = redated.pack(history)
+    files[undated.FILE] = redated.pack(seen)
     files.update(pdf_reader.files(OUT))
     files["meta.json"]["pdf"] = "pdf/pdf.js" in files
     check(ads, files, previous)
@@ -802,6 +823,7 @@ def main(argv=None):
     size = write(OUT, files)
     meta = files["meta.json"]
     print(f"dates: {len(history):,} ads remembered; {meta['redated']:,} of the ads shown had an earlier date")
+    print(f"no posting date: {len(seen):,} ads watched, {meta['undated']:,} of them shown, from {len(set(shown_as.values())):,} large employers")
     print(f"wrote {meta['jobs']:,} ads from {meta['employers']:,} employers, {meta['paid']:,} with pay "
           f"({meta['paid_text']:,} of them read from the ad text), {meta['placed']:,} at employers of a known industry; {len(files):,} files, {size / 1e6:.0f} MB")
 

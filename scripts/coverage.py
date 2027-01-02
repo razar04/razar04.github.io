@@ -16,15 +16,38 @@ def core(name):
     return re.sub(r"(?:^and | and$)", "", " ".join(KIND.sub(" ", plain).split())) or plain        # "Levi Strauss & Co"
 
 
-def majors(path=LIST):
-    """[(name, [every spelling to look for], {employers that only look like it})]"""
-    out = []
+def lines(path=LIST):
+    """(name, [other names as written, with "as ", "is " or "not " in front of some]) for each company in the list"""
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
             name, _, others = line.partition(" = ")
-            others = [o.strip() for o in others.split(";") if o.strip()]
-            out.append((name.strip(), [name.strip(), *(o for o in others if not o.startswith("not "))], {o[4:] for o in others if o.startswith("not ")}))
-    return out
+            yield name.strip(), [o.strip() for o in others.split(";") if o.strip()]
+
+
+def majors(path=LIST):
+    """[(name, [every spelling to look for], {employers that only look like it})]"""
+    return [(name, [name, *(re.sub(r"^(?:as|is) ", "", o) for o in others if not o.startswith("not "))], {o[4:] for o in others if o.startswith("not ")})
+            for name, others in lines(path)]
+
+
+def spellings():
+    """{a name cut to its core: (the company, {employers that only look like it})}. A company's own name comes before another's second one."""
+    found = {}
+    for own in (True, False):
+        for name, spelled, unlike in majors():
+            for s in spelled[:1] if own else spelled[1:]:
+                found.setdefault(core(s), (name, unlike))
+    return found
+
+
+def own_names():
+    """Brands and units that keep their own name: Olive Garden is Darden's, and nobody looks for it under Darden."""
+    return {core(o[3:]) for _, others in lines() for o in others if o.startswith("as ")}
+
+
+def renamed():
+    """{a name no one would look for: the company it is}: "Genpt" is Genuine Parts"""
+    return {o[3:]: name for name, others in lines() for o in others if o.startswith("is ")}
 
 
 def report(jobs, undated=(), wanted=None):

@@ -53,10 +53,10 @@ def seed(path=SEED):
     return found
 
 
-def load(folder, live=LIVE, tries=4):
+def load(folder, live=LIVE, name="dates.bin", tries=4):
     """What the last build kept: from the set of jobs already here, or else from the live site. A site that has never had the
     file gives nothing; one that cannot be reached stops the build, so that the dates kept so far are never written over."""
-    here = Path(folder) / "dates.bin"
+    here = Path(folder) / name
     if here.exists():
         return unpack(here.read_bytes())
     for turn in range(tries):

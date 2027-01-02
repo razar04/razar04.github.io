@@ -64,3 +64,64 @@ trans: American Bureau of Shipping; Armada; Ruan Transport Corporation; Forward;
 tel: Network Connex; Victra
 ai media: Higgsfield
 staff: Virtual Task Buddie; Ironside Human Resources; Virtual Service Operations; Virtualite Business Process Outsourcing Services; MEI Group
+# The rest of the large employers in majors.txt, going by the sector Fortune lists each one under
+ins fin: Berkshire Hathaway Specialty Insurance; New York Life Insurance Co; Western & Southern; Principal; Genworth Financial; TruStage; Penn Mutual; Penn; CNO Financial; CNO Financial Group; BrightHouseFinancial; National Life Group; Jackson National Life; Jackson Financial
+energy: ExxonMobil; Valero; Enterprise Products; Plains All American; Plains; PBF Energy; HF Sinclair; Occidental Petroleum; Oxy; NRG; Pacific Gas And Electric Company; Delek US; Southern California Edison; Consolidated Edison; ConEdison; DTE Electric Company; Public Service Enterprise Group; Ovintiv; UGI; WEC Business Services LLC; Continental Resources; CLR; Expand Operating Inc.; CenterPoint Energy Service Co., LLC; NGL Energy Partners; Par Pacific; APA; Apache; Coterra Energy; Southwest Gas; Peabody Energy; Peabody Investments Corp; Liberty Energy; Pinnacle West Corp; Antero Resources; MDU Resources; MDU; American Water Works Service Company, Inc; American Water; Calumet; CrossAmerica Partners; Chord Energy; Hawaiian Electric; Civitas Resources; Alpha Metallurgical Resources; Murphy Oil; CNX Resources; Range Resources; Green Plains; Genesis Energy; Permian Resources; Western Midstream; Western Midstream Operating, LP; Helmerich & Payne; Matador Resources; California Resources Corporation; OG&E; OGE Energy; Spire Energy; Spire Inc.; ProFrac; Alliance Resource Partners; Alliance Coal; Talen; Talen Energy; PacifiCorp
+tech: Alphabet; Advanced Micro Devices; Amphenol and its Affiliated Companies; Amphenol CIT; Amphenol RF; Microchip; SuperMicroComputer; Super Micro Computer; CommScope; CommScope Inc., of North Carolina; Xerox; Amkor Technology; Marvell Technology; Coherent Corp.; Skyworks; Cadence; NCR Voyix; Akamai Technologies; ScanSource; Diebold Nixdorf; MKS Instruments; Vishay; Match Group; Rackspace Technology; PC Connection
+retail: Costco IT; Costco Wholesale; Albertsons; Altria Client Services, LLC.; Murphy USA; Molson Coors Brewing Company; GPM Investments; ARKO; Ingredion; Skechers; The ODP Corporation; Bath & Body Works; Post Consumer Brands; Dillard's; Coca-Cola Consolidated; Coke Consolidated; Victoria's Secret; Academy Sports + Outdoors; Ingles Markets; Hanesbrands; POOLCORP; Lamb Weston; American Eagle Outfitters; Urban Outfitters; URBN; Flowers Foods; Weis Markets; Floor & Decor; PriceSmart; Topgolf; Callaway Golf; Abercrombie & Fitch; MSC Industrial Supply; Upbound; Upbound Rent A Center Texas LP; Grocery Outlet; Crocs; Sally Beauty; Sally Beauty Holdings; Deckers; Five Below; TreeHouse Foods; Columbia Sportswear; Central Garden & Pet; FirstCash; First Cash; Cal-Maine Foods; G-III Apparel; Designer Brands; DSW; RH; Energizer; Carter's; Caleres; Guess; Titan Machinery; Kontoor Brands; Kontoor Brands, Inc. Kontoor Brands; Universal Leaf Tobacco; Universal Corporation; ALDI US; Marubeni Group Companies
+tech media: Meta Platforms; Take-Two Interactive Software, Inc.
+ins: State Farm Insurance; American International Group; Reinsurance Group of America; Markel Group; Unum Group; Fidelity National Financial; Erie Indemnity; Arthur J. Gallagher & Co.; FM Global; Great American Insurance; American Financial Group; Old Republic; Work for Old Republic Title; Old Republic Title; Federated Insurance; American Equity; American National Insurance; Amica Life Insurance Company; Amica Mutual Insurance; Verisk
+trans: United Parcel Service; Union Pacific Railroad Company; Alaska Air; JetBlue Airways Corporation; XPO Logistics; Old Dominion Freight Line; Landstar System; Landstar System Holdings, Inc.; Kirby Corporation; SkyWest Airlines; NetJets; Air Lease
+health: HCA; Option Care Health; The Ensign Group; Ensign Services; Ensign Affiliate; PACS Group; ModivCare; Teladoc
+fin: StoneX; Regions; Interactive Brokers Group; First Horizon; Navient; Banco Popular; CBOE; Valley National Bank; Sallie Mae; First National Bank of Omaha; FNBO; First National; Bridgewater Associates
+tel tech: Charter Communications; American Tower Global; TDS
+retail trans: Performance Foodservice; United Natural Foods; Andersons; SpartanNash; Seaboard Corporation; Seaboard Marine; Chefs' Warehouse
+energy trans: World Kinect
+retail energy: CHS
+def: General Dynamics Mission Systems; Jet Aviation Management AG; HII Technical Solutions Corporation; Huntington Ingalls Incorporated; HEICO
+real: CBRE Group; VICI; Sun Communities; Sun, Inc.; Americold; Park Hotels & Resorts
+auto: Lithia Motors; Asbury Automotive; Thor Industries; Autoliv; Autoliv Group; American Axle & Manufacturing; Rivian and Volkswagen Group Technologies; Garrett Motion; LCI Industries; Lippert; Allison Transmission; Cooper-Standard; REV Group; Wabash National; Mercedes-Benz Group
+auto retail: Penske Automotive Group; Rush Enterprises; Rush Truck Centers
+tech retail: Coupang
+mfg: WESCO International; United States Steel; Reliance Steel & Aluminum; Reliance, Inc.; AGCO; Mosaic; Owens Corning Sales, LLC; Eastman Chemical; Commercial Metals; RPM International; O-I Glass; O-I; Domtar; Domtar Canada Inc.; Olin; Chemours; Every day Chemours; Silgan; Ryerson; Worthington Enterprises; Fortune Brands Innovations; FMC; Flowserve; Valmont; Hyster-Yale; Acuity Brands; Acuity Inc.; Cabot; AO Smith Corporation; Sylvamo; EnerSys; H.B. Fuller; Aptar; Donaldson; Chart Industries; ITT; Avient; Kaiser Aluminum; Kaiser Aluminum Warrick; ESAB; NewMarket; Valvoline; Valvoline Global; Valvoline Instant Oil Change; Carpenter Technology; Mativ; Belden; Lubrizol Corporation; Vylor; Corteva; Applied Industrial Technologies
+build: Quanta; APi Group; TopBuild
+serv: Waste Management; ADP; ADP Technology Services; Automatic Data Processing; ABM Industries; Dignity Memorial; BrightView Landscape Services; BrightView Landscapes
+bio: BD; Dentsply Sirona; CooperVision; CooperSurgical; QuidelOrtho
+energy retail: Global Partners
+retail mfg: Grainger; W. W. Grainger; Grainger Businesses; Newell Brands; Fastenal; Tempur Sealy International; Tempur Sealy; Leggett & Platt; MillerKnoll; Steelcase
+travel: Pool Hiring 2021 (Mgmcareers); The Capital Grille; Olive Garden; LongHorn Steakhouse; Cheddar's Scratch Kitchen; Yard House; Ruth's Chris Steak House; Chuy's; Seasons 52; Eddie V's; Sands; Chipotle; Yum!; Marriott Vacations Worldwide; Travel + Leisure
+media: Omnicom Group; News Corp.; TelevisaUnivision; Advantage Solutions; Gray Media; Gray Television; Playtika; Stagwell
+tech fin: FIS Global; Fidelity National Information Services; SS&C Technologies; NCR Atleos; Euronet Worldwide; Shift4 Payments; Chime Financial, Inc
+health trans: Owens & Minor and Accendra Health
+build retail: Beacon Roofing Supply; Beacon Building Products; GMS; BlueLinx
+tech real: Opendoor Technologies
+build mfg: Boise Cascade
+mfg build: Resideo Technologies; Resideo; JELD-WEN; Advanced Drainage Systems; MasterBrand; Griffon Corporation; Clopay; LP Building Solutions; Louisiana-Pacific
+tech serv: Paychex; Alight; TriNet Group
+edu: Graham Holdings
+real build: M/I Homes; Dream Finders Homes; Tri Pointe Homes; Century Communities; Installed Building Products; K. Hovnanian Homes
+auto tech: Visteon
+mfg auto: The Greenbrier Companies; Greenbrier Rail Services; Patrick Industries; TrinityRail; Trinity Industries
+fin real: Rithm Capital; Newrez
+auto mfg: Winnebago Industries
+trans tech: Pitney Bowes
+mfg tech: Vontier
+media serv: Quad; Quad/Graphics
+ins health: NeueHealth; Blue Cross Blue Shield of Michigan
+tech travel: Light & Wonder
+mfg serv: Radius Recycling
+real bio: Alexandria Real Estate Equities
+def energy: BWX Technologies; BWXT
+ai tech: Palantir Technologies
+def tech: General Dynamics Information Technology
+energy mfg: MRC Global
+mfg retail: Watsco
+media tech: IAC
+trans travel: Avis Budget
+# Large employers that are in two
+auto retail: AutoNation; Lithia & Driveway; Lithia Motors; Asbury Automotive Group; Sonic Automotive; CarMax; Carvana; AutoZone; Advance Auto Parts, Inc; O'Reilly Auto Parts
+tech real: Equinix; Digital Realty Global; Digital Realty; American Tower; SBA Communications; Crown Castle
+tech mfg: Corning; Jabil; Plexus
+def mfg: Textron
+tech auto: Rivian and Volkswagen Group Technologies
+energy: EQT Corporation

@@ -205,10 +205,15 @@ const NONE = [];
 /* An ad whose date the employer moved carries its earlier one too, as before: how old the ad is by it. posted is the age by
    the date it shows now. age, which everything is counted and sorted by, goes by the earlier date, so a fresh date on an
    old ad is never "new"; it stops at the longest window, since the ad is still up. */
+/* -1 as the earlier date: the ad gives no posting date (scripts/undated.py). shown is then how long ago it was first seen, or -1 when it
+   was there from the first day, which says nothing of its age: it goes after every ad with a known one and is never "new". */
 function ages(shown, earlier, late) {
+  if (earlier === -1) return shown < 0 ? { posted: -1, before: 0, age: meta.days, undated: true } : { posted: shown + late, before: 0, age: shown + late, undated: true };
   const posted = shown + late, before = earlier ? earlier + late : 0;
   return { posted, before, age: before ? Math.max(posted, Math.min(before, meta.days)) : posted };
 }
+/* the day an ad was posted, for its print: the same in every day's files, so for one with no known day it is a word */
+const printed = shown => (shown < 0 ? 'undated' : dayNumber(meta.built) - shown);
 /* rows from the files of a plan, as ads; an ad in two files is read once */
 /* 2 in the remote column: a remote job open to these states only, too many of them to be counted in each */
 function reach(codes, remote) {
@@ -225,7 +230,7 @@ function ads(files, need) {
         const have = words(r[0]);
         if (!need.every(w => have.includes(w))) continue;
       }
-      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${dayNumber(meta.built) - r[5]}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), ...ages(r[5], r[14], late),
+      out.push({ print: `${file.c[r[1]]}|${r[0]}|${r[3]}|${printed(r[5])}`, title: r[0], company: file.c[r[1]], place: r[2], ...reach(r[3], r[4]), ...ages(r[5], r[14], late),
         url: r[6], level: r[7], low: r[8], high: r[9], source: r[10], hourly: r[11] === 'h', skills: r[12] || NONE, team: r[13] || 0, years: r[15] || 0, towns: r[16] || NONE, trade: file.i ? file.i[r[1]] : 0 });
     }
   }
@@ -627,7 +632,7 @@ function readSkills(text) {
 
 /* the ads of a skill file that have every chosen skill. Links and places come later, for those on screen. */
 function skillAds(file, ids) {
-  const wanted = ids.map(id => NUMBER.get(id)), late = behind(), day = dayNumber(meta.built), out = [];
+  const wanted = ids.map(id => NUMBER.get(id)), late = behind(), out = [];
   file.r.forEach((r, at) => {
     if (!wanted.every(n => r[10].includes(n))) return;
     const company = file.c[r[1]];
@@ -635,7 +640,7 @@ function skillAds(file, ids) {
       source: r[8], hourly: r[9] === 'h', skills: r[10], role: r[11], at, url: '', place: '',
       /* print is the same from one day's files to the next, and what a title search gives the ad too, so hiding and
          saving hold; code is there when another posting has the same print, and tells them apart */
-      code: r[12] || '', team: r[13] || 0, years: r[15] || 0, towns: r[16] || NONE, trade: file.i ? file.i[r[1]] : 0, print: `${company}|${r[0]}|${r[2]}|${day - r[4]}` });
+      code: r[12] || '', team: r[13] || 0, years: r[15] || 0, towns: r[16] || NONE, trade: file.i ? file.i[r[1]] : 0, print: `${company}|${r[0]}|${r[2]}|${printed(r[4])}` });
   });
   return out;
 }
@@ -670,12 +675,13 @@ const COVERED_BY = {
    role is one of the search's biggest role groups (core) or its title names a searched skill, and behind when only
    the ad's wording names them. No field's words are written here: the groups come from the search itself. */
 const STRETCH = [2, 7, 14];
-const stretch = age => { const at = STRETCH.findIndex(days => age <= days); return at < 0 ? STRETCH.length : at; };
+/* an ad of no known age comes after those of up to two weeks and ahead of the older ones, rather than behind them all */
+const stretch = ad => { const at = STRETCH.findIndex(days => ad.age <= days); return at >= 0 ? at : STRETCH.length - (ad.posted < 0 ? .5 : 0); };
 function skillOrder(cards, ids, core) {
   /* a form of one or two letters is too often another word in a title ("Go-to-Market", "TS/SCI") */
   const forms = ids.flatMap(id => SPELT[NUMBER.get(id)] || []).filter(form => form.length > 2);
   const names = title => { const text = ` ${flat(title)} `; return forms.some(form => text.includes(` ${form} `)); };
-  return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: core.has(card.role) || names(card.title) ? 0 : 1 }))
+  return spread(cards).map((card, i) => ({ card, i, when: stretch(card), behind: core.has(card.role) || names(card.title) ? 0 : 1 }))
     .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
 }
 /* The best match order of a title search, within one tier of closeness. The same stretches of days as above. Within
@@ -684,7 +690,7 @@ function skillOrder(cards, ids, core) {
 function bestOrder(cards, parsed) {
   const typed = (parsed.multi || [parsed]).map(p => spelled(p.core || p.query).trim());
   const behind = c => (isAgency(c.company) ? 2 : 0) + (typed.some(t => !t || spelled(c.title).includes(` ${t} `)) ? 0 : 1);
-  return spread(cards).map((card, i) => ({ card, i, when: stretch(card.age), behind: behind(card) }))
+  return spread(cards).map((card, i) => ({ card, i, when: stretch(card), behind: behind(card) }))
     .sort((a, b) => a.when - b.when || a.behind - b.behind || a.i - b.i).map(x => x.card);
 }
 /* The skills a card names in a skill search: those searched for, then up to two more that this ad asks for, the ones

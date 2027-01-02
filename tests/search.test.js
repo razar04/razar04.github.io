@@ -5,7 +5,7 @@ const { MARKET, read, createSearch, math, PYTHON, ROLES } = require('./load');
 const cases = require('./search.cases.json');
 
 const META = { built: '2026-12-28', words: { manager: 80000, sales: 31000, engineer: 46000, architect: 3000, planner: 900 },
-  split: ['engineer', 'manager', 'sales'], buckets: ['ho'], roles: { 'product-manager': 3400 } };
+  split: ['engineer', 'manager', 'sales'], buckets: ['ho'], days: 30, roles: { 'product-manager': 3400 } };
 const S = createSearch(META);
 
 /* a row as scripts/build_jobs.py writes it */
@@ -128,6 +128,24 @@ test('each kind of title reads its market figures from a sensible field', () => 
   assert.strictEqual(sector('Product Analyst').slug, 'data');
   assert.strictEqual(sector('Sales Manager').slug, 'sales');
   assert.strictEqual(sector('Horologist'), null, 'no field is better than a wrong one');
+});
+
+test('an ad with no posting date is never new, and its order and its print hold from one day to the next', () => {
+  const undated = (title, employer, age) => { const r = row(title, employer, { age, url: `https://example.com/${title}` }); r.push([], 0, -1); return r; };
+  const rows = [row('Data Analyst', 'Acme', { age: 3 }), row('Data Analyst II', 'Beta', { age: 20 }), undated('Data Analyst', 'Google', -1), undated('Senior Data Analyst', 'Google', 2)];
+  const list = ads(...rows), of = (who, title) => list.find(a => a.company === who && a.title === title);
+  const unknown = of('Google', 'Data Analyst'), seen = of('Google', 'Senior Data Analyst');
+  assert.deepStrictEqual([unknown.undated, unknown.posted, unknown.before, unknown.age], [true, -1, 0, 30]);
+  assert.deepStrictEqual([seen.undated, seen.posted, seen.age], [true, 2, 2], 'one first seen two days ago is counted from then');
+  assert.ok(!of('Acme', 'Data Analyst').undated);
+  const filters = days => ({ where: 'all', days, pay: 0, level: 'any' });
+  assert.strictEqual(S.filter(list, filters(30)).length, 4);
+  assert.deepStrictEqual(S.filter(list, filters(7)).map(a => a.company).sort(), ['Acme', 'Google'], 'fewer days leave out an ad whose age is not known');
+  assert.ok(!S.postedSince('2026-12-20')(unknown) && S.postedSince('2026-12-20')(seen));
+  const best = S.bestOrder(S.group(list), S.parse('Data Analyst')).map(c => `${c.company} ${c.posted}`);
+  assert.deepStrictEqual(best, ['Google 2', 'Acme 3', 'Google -1', 'Beta 20'], 'after two weeks of dated ads and before the older ones');
+  const late = createSearch({ ...META, days: 30 }, '2026-12-31').ads([file(...rows)], []).find(a => a.title === 'Data Analyst' && a.company === 'Google');
+  assert.deepStrictEqual([late.posted, late.age, late.print], [-1, 30, unknown.print], 'the same when the files are some days old');
 });
 
 test('changes since earlier dates', () => {

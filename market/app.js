@@ -10,6 +10,8 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const day = text => new Date(text + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const k = v => (v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${Math.round(v)}`);
 const hour = v => `$${Math.round(v / 2080)}`;
+/* when an ad was posted, in the words of its card */
+const dateSaid = a => (!a.undated ? ago(a.posted) : a.posted < 0 ? 'No posting date' : `First seen ${ago(a.posted)}`);
 /* the earlier date of an ad whose date was moved */
 const earlierDate = a => { const at = new Date(Date.parse(today() + 'T12:00:00') - a.before * 864e5); return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(a.before > 300 ? { year: 'numeric' } : {}) }); };
 const today = () => iso(new Date());
@@ -579,16 +581,16 @@ function jobCard(card, fresh, why = '', asks = null) {
   const mark = sent ? `data-saved aria-pressed="true" aria-label="In your saved jobs as ${esc(stage)}, open the list: ${esc(title)}"`
     : `data-job="${esc(card.url)}" aria-pressed="${!!stage}" aria-label="${stage ? 'Remove from' : 'Add to'} your saved jobs: ${esc(title)}"`;
   const more = card.others.length - LISTED;
-  const others = card.others.slice(0, LISTED).map(o => `<li><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.place)} <span>${ago(o.posted)}${o.before ? ` · earlier date: ${earlierDate(o)}` : ''}${payText(o) ? ` · ${esc(payText(o))}` : ''}</span></a></li>`).join('')
+  const others = card.others.slice(0, LISTED).map(o => `<li><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.place)} <span>${dateSaid(o)}${o.before ? ` · earlier date: ${earlierDate(o)}` : ''}${payText(o) ? ` · ${esc(payText(o))}` : ''}</span></a></li>`).join('')
     + (more > 0 ? `<li class="fine">and ${plural(more, 'more ad')}</li>` : '');
   return `<li class="job${gone ? ' gone' : ''}" data-key="${esc(card.key)}">
     <a class="open" href="${esc(card.url)}" target="_blank" rel="noopener">
-      <span class="who"><b>${esc(card.company)}</b><span>${fresh ? '<em class="new">New</em> ' : ''}${card.before ? '' : ago(card.posted)}</span></span>${card.before ? `
+      <span class="who"><b>${esc(card.company)}</b><span>${fresh ? '<em class="new">New</em> ' : ''}${card.before ? '' : dateSaid(card)}</span></span>${card.before ? `
       <span class="redated">Posted ${ago(card.posted)} · earlier date: ${earlierDate(card)}</span>` : ''}
       ${why || card.team || S.isAgency(card.company) || (fits && fits.grade) ? `<span class="tags">${fits && fits.grade ? `<em class="fit">${fits.grade}</em>` : ''}${why ? `<em class="why">${esc(why)}</em>` : ''}${card.team ? `<em>${card.team === 1 ? 'Manages people' : 'No direct reports'}</em>` : ''}${S.isAgency(card.company) ? '<em class="agency">Staffing agency</em>' : ''}</span>` : ''}
       <span class="title">${esc(card.title)}</span>
       <span class="place">${way ? `<em class="way">${way}</em> ` : ''}${esc(spot)}${card.years ? ` · asks for ${card.years}+ ${card.years === 1 ? 'year' : 'years'}` : ''}</span>
-      <span class="money${money ? '' : ' none'}">${money ? `${esc(money)} <small>stated in the ad</small>` : card.source === 3 ? 'Visa filing notice: see the ad for pay' : card.source === 4 ? 'See the ad for pay' : card.source === 5 ? 'Pay not known yet' : 'Pay not listed'}</span>${fits ? fitLine(card.first || card, fits) : asks && asks.length ? `
+      <span class="money${money ? '' : ' none'}">${money ? `${esc(money)} <small>stated in the ad</small>` : card.source === 3 ? 'Visa filing notice: see the ad for pay' : card.source === 4 ? 'See the ad for pay' : card.source === 5 ? (card.undated ? 'Pay not known: see the ad' : 'Pay not known yet') : 'Pay not listed'}</span>${fits ? fitLine(card.first || card, fits) : asks && asks.length ? `
       <span class="asks"><span class="sr">Skills in this ad: </span>${asks.map(x => (x.searched ? `<b>${esc(x.name)}</b>` : esc(x.name))).join(' · ')}</span>` : ''}
     </a>
     <div class="tools">
@@ -620,7 +622,7 @@ const FIT_NOTE = '<p class="fine">Best fit goes by the skills an ad names, the y
 function fitLine(ad, f) {
   const names = list => list.slice(0, 5).map(S.skillByNumber).map(esc).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '');
   const all = f.have.length + f.miss.length;
-  const skills = !all ? (ad.source === 5 ? 'Skills not known yet' : 'The ad names no skill Bearings tracks')
+  const skills = !all ? (ad.source === 5 ? (ad.undated ? 'Skills not known: see the ad' : 'Skills not known yet') : 'The ad names no skill Bearings tracks')
     : `${all === 1 ? (f.have.length ? 'You have the 1 skill it names' : 'It names 1 skill') : `You have ${f.have.length} of ${all} skills it names`}${f.have.length ? `: <b>${names(f.have)}</b>` : ''}${f.miss.length ? ` · Not on your resume: ${names(f.miss)}` : ''}`;
   return `
       <span class="asks fits">${skills}${f.short ? ` · Asks for ${ad.years}+ years, you have ${kept.resume.years}` : ''}</span>`;
@@ -783,9 +785,9 @@ async function openDetails(item, button) {
   item.querySelector('.tools').after(box);
   const [shard] = await Promise.all([jobFile(`d/${parseInt(S.stamp(ad.url), 16) % meta.detail_files}.json`).catch(() => ({})), ad.towns && ad.towns.length > 1 ? townsReady().catch(() => {}) : null]);
   const facts = shard[`${S.stamp(ad.url)}${[...ad.url].length}`] || {}, rows = factRows(ad, facts);
-  const late = facts.n ? live ? '' : '<p>Bearings has this ad’s title and place but not its text. That usually comes a few days later, so look in the ad for now.</p>' : '<p>The ad gives none of the facts looked for: degree, years, skills, office days, travel, visa or clearance.</p>';
-  box.innerHTML = `${rows.length ? `<dl>${rows.map(([name, text]) => `<div><dt>${name}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl><p class="fine">Picked out of the ad by a program. What it does not say is not shown, so check the ad.</p>` : ''}${facts.n || !rows.length ? late : ''}
-    ${live ? '<div class="adtext"><p class="fine">Loading the full description…</p></div>' : `<p>This employer’s hiring system does not let other sites show the full description. ${link}</p>`}`;
+  const late = facts.n ? live ? '' : ad.undated ? '' : '<p>Bearings has this ad’s title and place but not its text. That usually comes a few days later, so look in the ad for now.</p>' : '<p>The ad gives none of the facts looked for: degree, years, skills, office days, travel, visa or clearance.</p>';
+  box.innerHTML = `${rows.length ? `<dl>${rows.map(([name, text]) => `<div><dt>${name}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>${facts.n ? '' : '<p class="fine">Picked out of the ad by a program. What it does not say is not shown, so check the ad.</p>'}` : ''}${facts.n || !rows.length ? late : ''}
+    ${live ? '<div class="adtext"><p class="fine">Loading the full description…</p></div>' : `<p>${ad.undated && facts.n ? 'This employer’s system gives Bearings only the title and place, with no pay, text or posting date.' : 'This employer’s hiring system does not let other sites show the full description.'} ${link}</p>`}`;
   if (!live) return;
   const at = box.querySelector('.adtext');
   try {
@@ -936,7 +938,7 @@ async function wireMine() {
 }
 /* why a company shows nothing: its ads carry no date, or it is not in the source at all */
 const inGroup = (gaps, group, name) => !!gaps && gaps.majors[group].some(x => S.plainName(x) === S.plainName(name));
-const whyNone = (name, gaps) => (inGroup(gaps, 'undated', name) ? 'Its ads give no posting date, so they are left out' : 'No office job here right now');
+const whyNone = (name, gaps) => (inGroup(gaps, 'undated', name) ? 'In the data, but with no office job here right now' : 'No office job here right now');
 function wireFollow() {
   const form = app.querySelector('form.follow');
   if (!form) return;
@@ -962,12 +964,12 @@ function wireFollow() {
     /* not here today: kept under the name typed, and it shows up by itself if its jobs ever arrive */
     follow(text); firmsOpen = true; render();
     const say = app.querySelector('#follownote');
-    if (say) say.innerHTML = `<b>${esc(text)} ${inGroup(gaps, 'undated', text) ? 'gives no posting dates, so its jobs are left out for now' : 'is not in the data right now'}.</b> You are following it, and its jobs will show here if they arrive.`;
+    if (say) say.innerHTML = `<b>${esc(text)} ${inGroup(gaps, 'undated', text) ? 'has no office job here right now' : 'is not in the data right now'}.</b> You are following it, and its jobs will show here if they arrive.`;
   });
 }
 /* which companies are in the data, the large ones that are not, and the whole list to download */
 const companiesPage = () => `<div class="solo"><section class="panel"><h1 tabindex="-1">Companies in Bearings</h1>
-    <p><b>${num(meta.employers)}</b> employers have an office job here from the last ${meta.days} days. The list is made again every day.</p>
+    <p><b>${num(meta.employers)}</b> employers have an office job here. The list is made again every day.</p>
     <div class="field"><label for="firmfind">Is a company here?</label><input id="firmfind" type="search" placeholder="e.g. Fidelity" maxlength="80" autocomplete="off"></div>
     <div id="firmfound" role="status"></div>
     <p><a class="more" href="data/jobs/companies.csv?v=${meta.built}" download="bearings-companies.csv">Download the full list (opens in Excel)</a></p></section>
@@ -984,7 +986,7 @@ async function wireCompanies() {
     if (turn !== latest) return;
     const near = g => (gaps ? gaps.majors[g].filter(x => S.plainName(x).startsWith(S.plainName(text))) : []), undated = near('undated'), missing = near('missing');
     found.innerHTML = `${hits.length ? `<ul class="tracker firms">${hits.map(f => row(f.name, f.n)).join('')}</ul>` : ''}
-      ${undated.length ? `<p><b>${esc(undated.join(', '))}</b>: its ads give no posting date, so they are left out.</p>` : ''}${missing.length ? `<p><b>${esc(missing.join(', '))}</b>: not in the data today.</p>` : ''}
+      ${undated.length ? `<p><b>${esc(undated.join(', '))}</b>: in the data, but no office job fits here today.</p>` : ''}${missing.length ? `<p><b>${esc(missing.join(', '))}</b>: not in the data today.</p>` : ''}
       ${hits.length || undated.length || missing.length || text.length < 3 ? '' : `<p>No match for “${esc(text)}”. It may have no office job from the last ${meta.days} days, post under another name, or use a hiring system the data does not read.</p>`}`;
   });
   try {
@@ -993,9 +995,9 @@ async function wireCompanies() {
     const all = majors.included.length + majors.undated.length + majors.missing.length;
     const names = list => `<p class="names">${list.map(esc).join(' · ')}</p>`;
     app.querySelector('#firmreport').innerHTML = `<section class="panel"><h2>Large companies, checked every day</h2>
-        <p>Of ${num(all)} large and well-known employers looked for, <b>${num(majors.included.length)}</b> are here today (${Math.round(majors.included.length / all * 100)}%).</p>
+        <p>Of ${num(all)} large and well-known employers looked for, the Fortune 1000 among them, <b>${num(majors.included.length)}</b> are here today (${Math.round(majors.included.length / all * 100)}%).</p>
         <details><summary>Not in the data: ${num(majors.missing.length)}</summary>${names(majors.missing)}<p class="fine">They may be hiring: their hiring systems are not read yet, or they post under a name this check does not know.</p></details>
-        <details><summary>Left out, no posting dates: ${num(majors.undated.length)}</summary>${names(majors.undated)}<p class="fine">Their ads are in the source without a date, so nothing says they are from the last ${meta.days} days.</p></details>
+        ${majors.undated.length ? `<details><summary>In the data, no office job today: ${num(majors.undated.length)}</summary>${names(majors.undated)}<p class="fine">What they list today is store, trade or other work Bearings leaves out, or is under a name that may not be theirs.</p></details>` : ''}
         <details><summary>Here today: ${num(majors.included.length)}</summary>${names(majors.included.map(([name, as]) => (S.plainName(name) === S.plainName(as) ? name : `${name} (${as})`)))}</details></section>
       <section class="panel"><h2>Most office jobs right now</h2><ul class="tracker firms">${top.filter(([name]) => !S.isAgency(name)).slice(0, 25).map(([name, n]) => row(name, n)).join('')}</ul></section>`;
   } catch { const at = app.querySelector('#firmreport'); if (at && mine === token) at.innerHTML = '<section class="panel"><p>The list did not load. Check your connection and reload.</p></section>'; }
@@ -1354,7 +1356,7 @@ function jobsTab(parsed, f) {
     ${moreButton(total - shown)}
     ${cards.length < 25 && !plan.partial && !parsed.multi && !firmsOf(state).length ? '<div class="also" id="also" hidden></div>' : ''}
     ${hiddenList(short ? [...near.exact, ...near.related.map(x => x.card)] : showing, isNew, asksOf)}
-    ${state.o === 'fit' ? FIT_NOTE : state.o || short ? '' : '<p class="fine">Best match goes by how recently each job was posted (2 days, a week, two weeks, older). Within each, employers’ own ads and titles with your words come first.</p>'}
+    ${state.o === 'fit' ? FIT_NOTE : state.o || short ? '' : '<p class="fine">Best match goes by how recently each job was posted (2 days, a week, two weeks, no date, older). Within each, employers’ own ads and titles with your words come first.</p>'}
     ${state.f && !state.q ? '' : elsewhere(soughtName(parsed))}`;
 }
 /* one title or company, for a link to a site that takes one */
@@ -1402,7 +1404,7 @@ function skillJobsTab(parsed, f) {
     ${moreButton(listed.length - shown)}
     ${paired}
     ${hiddenList(showing, isNew, asksOf)}
-    ${state.o === 'fit' ? FIT_NOTE : ''}<p class="fine">${state.o === 'fit' ? '' : state.o === 'pay' ? 'Highest listed pay first, by the middle of each range; ads with no pay listed come last.' : state.o === 'new' ? 'Newest first.' : 'Best match groups jobs by how recently each was posted: up to 2 days ago, up to a week, up to two weeks, then older. In each group, jobs in the roles that most often ask for these skills, or naming one in the title, come first.'} A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed. A role’s pay is the typical listed midpoint, shown where five or more employers give one; a broad group with widely spread pay shows its middle half.</p>
+    ${state.o === 'fit' ? FIT_NOTE : ''}<p class="fine">${state.o === 'fit' ? '' : state.o === 'pay' ? 'Highest listed pay first, by the middle of each range; ads with no pay listed come last.' : state.o === 'new' ? 'Newest first; jobs with no posting date come last.' : 'Best match groups jobs by how recently each was posted: up to 2 days ago, up to a week, up to two weeks, those with no date, then older. In each group, jobs in the roles that most often ask for these skills, or naming one in the title, come first.'} A skill counts when the ad’s title or wording names it. Ads that ask for it in other words are missed. A role’s pay is the typical listed midpoint, shown where five or more employers give one; a broad group with widely spread pay shows its middle half.</p>
     ${elsewhere(parsed.name === skillsText(chosen()) ? chosen().map(S.skillName).join(' ') : `${parsed.name} ${chosen().map(S.skillName).join(' ')}`)}`;
 }
 
@@ -1565,6 +1567,8 @@ function places_(cards) {
 }
 const whereSaid = () => (withRemote() && placesOf(state).some(isTown) ? `${where(state.w)}, or US remote` : withRemote() ? `${either([...(placesOf(state).length > 8 ? [`in ${placesOf(state).length} states`] : [`in ${stateNames(placesOf(state)).join(', ')}`]), 'US remote'])}` : where(state.w));
 /* jobs the headline counts and the list leaves out */
+/* how many of these jobs have no known age: they are open today, and "last 30 days" cannot be said of them */
+const undatedIn = cards => { const n = cards.filter(c => c.posted < 0).length; return n && `${num(n)} with no posting date`; };
 const leftOut = cards => {
   const hidden = cards.filter(isHidden).length, sent = kept.noApplied ? cards.filter(c => !isHidden(c) && !offered(c)).length : 0;
   return [hidden && `${num(hidden)} hidden`, sent && `${num(sent)} applied, not listed`].filter(Boolean).join(' · ');
@@ -1656,7 +1660,7 @@ async function results(options) {
   }
   /* the same titles the list takes, so this figure and "new since" a week ago agree */
   const month = S.group(S.filter(list, filters({ days: 30 }))).filter(c => state.b || inTitle(c.title));
-  const week = month.filter(c => c.age <= 7).length;
+  const week = month.filter(c => c.age <= 7).length, noDate = undatedIn(cards);
 
   const { isNew, since } = freshIn();
   const fresh = cards.map(c => newPart(c, isNew)).filter(Boolean);
@@ -1679,7 +1683,7 @@ async function results(options) {
     ? `<div class="headrow"><h1 tabindex="-1">${esc(parsed.name)} jobs: pick your state</h1>${actions()}</div>${line(countedBy(parsed), 'no match among the newest ads, and the rest have not been searched')}`
     : `<div class="headrow"><h1 tabindex="-1">${near && !count ? `No exact ${esc(named)} jobs${esc(atText())} ${whereSaid()}` : `<span class="big">${num(count)}${atLeast}</span> ${parsed.kind === 'firm' ? `${count === 1 ? 'job' : 'jobs'} at ${esc(named)}` : `${crowd ? '' : `${esc(named)}${state.b ? ' and similar' : ''} `}${count === 1 ? 'job' : 'jobs'}${crowd}${esc(atText())}`} ${places_(near ? near.exact : cards)}`}</h1>${actions()}</div>
     ${line(countedBy(parsed), atLeast && (parsed.multi ? 'only the newest ads of a very broad title are counted' : 'counted among the newest 1,500 ads'), counted && countedOn(),
-      state.d > 7 && week && !plan.partial && !near && watched() < 0 && `<b>${num(week)}</b> in the last 7`, fresh.length && `<b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>`, leftOut(near ? near.exact : cards), pay)}
+      state.d > 7 && week && !plan.partial && !near && watched() < 0 && `<b>${num(week)}</b> in the last 7`, noDate, fresh.length && `<b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>`, leftOut(near ? near.exact : cards), pay)}
     ${corrected && corrected.to === state.q ? `<p class="sub">You typed “${esc(corrected.from)}”.</p>` : ''}
     ${asSkill ? `<p class="broader"><button type="button" class="chip" data-addskill="${asSkill}">Search ads that mention ${esc(S.skillName(asSkill))}</button></p>` : ''}
     ${state.o === 'fit' ? '<p class="fine cvbar">Best fit for your resume first. <button type="button" class="link" data-resume>Change your resume</button></p>' : ''}
@@ -1704,7 +1708,7 @@ async function offerFirms(found, mine) {
   const chip = (name, n) => `<button type="button" class="chip" data-set='${esc(JSON.stringify({ ...FRESH, q: '', c: name, t: 'jobs' }))}'>${esc(name)} <small>${plural(n, 'job')}</small></button>`;
   if (hit && at) { at.innerHTML = `<button type="button" class="chip" data-set='${esc(JSON.stringify({ ...FRESH, q: '', c: hit, t: 'jobs' }))}'>See every job at ${esc(hit)}</button>`; at.hidden = false; }
   if (hit || !at) return;
-  const gaps = await jobFile('firms.json').catch(() => null), why = inGroup(gaps, 'undated', state.q) ? 'its ads give no posting date, so they are left out' : inGroup(gaps, 'missing', state.q) ? 'its jobs are not in the data right now' : '';
+  const gaps = await jobFile('firms.json').catch(() => null), why = inGroup(gaps, 'undated', state.q) ? 'it has no office job here right now' : inGroup(gaps, 'missing', state.q) ? 'its jobs are not in the data right now' : '';
   if (mine !== token) return;
   if (why) { at.innerHTML = `<b>${esc(titled(state.q))}</b>: ${why}. <a href="?t=companies" data-tab="companies">Which companies are here?</a>`; at.hidden = false; return; }
   const near = found ? [] : S.nearFirms(rows, state.q);
@@ -1743,7 +1747,7 @@ async function skillResults(options) {
   const f = { plan: { files: [], partial: false }, summary: null, list: own, sample: own, cards, fresh, isNew, since, roles: roles_, total: roles_.reduce((t, r) => t + r.jobs, 0), paired: also };
   const named = state.j && state.j !== 'other' ? `${roles.by[state.j].name} ` : '';
   const header = `<div class="headrow"><h1 tabindex="-1"><span class="big">${num(cards.length)}</span> ${esc(named)}${cards.length === 1 ? 'job mentions' : 'jobs mention'} ${esc(what)}${esc(atText())} ${places_(cards)}</h1>${actions()}</div>
-    ${line(countedBy(null), state.j === 'other' && 'titles outside the listed roles', state.d > 7 && week && watched() < 0 && `<b>${num(week)}</b> in the last 7`, fresh.length && `<b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>`, leftOut(cards),
+    ${line(countedBy(null), state.j === 'other' && 'titles outside the listed roles', state.d > 7 && week && watched() < 0 && `<b>${num(week)}</b> in the last 7`, undatedIn(cards), fresh.length && `<b class="hot">${num(fresh.length)} new ${sinceText(since)}</b>`, leftOut(cards),
       !list.length ? '' : firmsOf(state).length ? firmPayLine(S.group(S.filter(own, filters({ pay: 0 })))) : payLine(inPlace, false))}${parts()}`;
   if (state.t === 'jobs') {
     const listed = onlyNew && fresh.length ? fresh : cards;
@@ -1859,14 +1863,14 @@ function wireRunway() {
 
 /* ---------- drawing ---------- */
 const method = () => `<div class="method"><h1 tabindex="-1">About the data</h1>
-  <h2>Jobs</h2><p>Ads posted in the last ${meta.days} days on employers’ own hiring systems, gathered daily by the open <a href="https://github.com/stapply-ai/ats-scrapers" target="_blank" rel="noopener">ats-scrapers</a> dataset. This is a large part of the market, not all of it: many employers use systems it does not read, and Indeed and LinkedIn carry ads it does not. <a href="?t=companies" data-tab="companies">See which companies are here</a>.</p>
-  <p>Ads that give no posting date are left out, since nothing says they are recent. Some large employers never give one.</p>
+  <h2>Jobs</h2><p>Ads from the last ${meta.days} days on employers’ own hiring systems, gathered daily by the open <a href="https://github.com/stapply-ai/ats-scrapers" target="_blank" rel="noopener">ats-scrapers</a> dataset. This is a large part of the market, not all of it: many employers use systems it does not read, and Indeed and LinkedIn carry ads it does not. <a href="?t=companies" data-tab="companies">See which companies are here</a>.</p>
+  <p><b>No posting date.</b> Google, Meta, Tesla and many other large employers use systems that give none. Their jobs are open today, so they are here, and each says “No posting date”${meta.undated ? ` (${num(meta.undated)} today)` : ''}. Their age is not known, so they come after the jobs of the last two weeks, never count as new, and are left out when you pick fewer than ${meta.days} days. Bearings writes down the day it first sees each one. Ads that turn up after that say “First seen 3 days ago” and are treated like any other. Smaller employers that give no date are left out.</p>
   <p><b>Old ads with a new date.</b> Some employers put today’s date on an ad that has been up for weeks. Bearings has kept the dates of every ad since ${day(meta.dates_since)}. When an ad’s date has jumped by a week or more, its card says so, like “Posted 2 days ago · earlier date: Oct 1”, and it does not count as new${meta.redated ? ` (${num(meta.redated)} ads today)` : ''}. That is not proof of a fake job: a role can reopen, and some hiring systems change dates by themselves. An ad taken down and posted again under a new link is not caught.</p>
   <p>Office and professional titles only. Store, restaurant, driving, trade, clinical and teaching jobs are left out. One employer’s same title in the same place counts once. A job may already be filled even though its ad is still up. Staffing and recruiting firms are labeled and left out of the employer ranking; they are known by name, so some will be missed.</p>
   <p><b>Levels.</b> A level in the title comes first: “Senior”, “Staff”, “Engineer II”. When the title names none, the years of experience the ad asks for decide: up to 2 is early career, 3 to 5 is mid level, 6 or more is senior. A program reads those years from the ad’s wording and can get one wrong. Ads that give neither are under “Level not stated”.</p>
   <p><b>Cities and distance.</b> Distance is a straight line between towns, not a drive. An ad that names only a state is not in a city search. Town positions are from <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0).</p>
   <p><b>Details.</b> The degree, years, skills, office days, travel, visa and clearance facts are picked out of each ad by a program. Only what an ad says outright is shown, so a missing one means “not said”. Most ads reach Bearings a few days before their text does${meta.textless ? ` (${num(meta.textless)} are waiting for it today)` : ''}. Until then the card says “Pay not known yet” and its level comes from the title alone. The full description is shown where the employer’s hiring system lets any site read it (Greenhouse, Lever, SmartRecruiters and Ashby). It is loaded from them when you ask, and no copy is kept here.</p>
-  <p><b>Industry.</b> The ads do not say it, so it is worked out by company: a little under half of the jobs are at well-known companies sorted by hand, and the rest are sorted by a program that reads the company’s name and ads. In two samples of about 100 companies, about 19 in 20 looked right. ${meta.placed ? `${num(meta.jobs - meta.placed)} jobs are at companies it could not place, under “Industry not known”. ` : ''}A company can be in two. AI means a company whose own business is AI.</p>
+  <p><b>Industry.</b> The ads do not say it, so it is worked out by company: about half of the jobs are at large or well-known companies, the Fortune 1000 among them, sorted by hand and checked against the sector Fortune gives each. The rest are sorted by a program that reads the company’s name and ads. In two samples of about 100 of those, about 19 in 20 looked right. ${meta.placed ? `${num(meta.jobs - meta.placed)} jobs are at companies it could not place, under “Industry not known”. ` : ''}A company can be in two. AI means a company whose own business is AI.</p>
   <p><b>Jobs from your resume.</b> Your browser reads the file. It is not uploaded, and no AI is used. Bearings looks for job titles, ${num(meta.skills.length)} skills, dates and a place, and keeps only those, in this browser. “Your skills also point to” compares them with what each role’s ads ask for. A strong fit has at least three of the skills the ad names and the years it asks for. It is a comparison of words, not a judgement of you.</p>
   <p>“Manages people” and “No direct reports” are shown only when the ad’s own words say so. Most ads do not say, so a job with neither label may still come with a team.</p>
   <h2>Pay</h2><p>${num(meta.paid)} of ${num(meta.jobs)} ads give pay. For ${num(meta.paid_text)} it comes from the figures stated in the ad’s wording, read by a program that can get one wrong: check the ad. For the other ${num(meta.paid - meta.paid_text)} it comes from the pay fields of the employer’s hiring system. “From $65k” means the ad gives only where pay starts, and “See the ad for pay” that it mentions pay in a way the program could not read. A figure from a visa filing notice is left out. Nothing is estimated. “Typical” pay takes the middle of each range, one figure per employer, then the middle half of those, so single ads can sit well outside it. With under 10 employers only one middle figure is shown. Staffing agencies and ads giving only one end of a range are left out of it.</p>

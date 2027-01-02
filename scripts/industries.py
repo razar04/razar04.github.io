@@ -1,6 +1,6 @@
 """Which industries an employer is in. A file of ads gives each employer a number whose bits are positions in INDUSTRIES.
 
-Three steps. Well-known employers are listed by hand in industries.txt. The rest are read by a small word model
+Three steps. Well-known employers, the Fortune 1000 among them, are listed in industries.txt. The rest are read by a small word model
 (industry_words.json, made by industry_train.py) from the employer's name, its titles and up to three of its ads; a label
 is given only above the score at which about 85 in 100 were right on employers the model had not seen. An employer that
 nothing fits gets 0, which the page calls "Industry not known". "AI" means a company whose own business is AI: it is
@@ -21,6 +21,11 @@ AI_SELF = re.compile(r"\b(?:is|are|we['’]re|building) (?:an?|the|our|this)?\s?
                      r"(?:[- ](?:native|first|powered|driven|infrastructure|research|robotics|software|safety|product|cloud|data|agents?|automation|security|chip|hardware|and [\w-]+))*[- ](?:company|startup|start-up|lab|unicorn)\b", re.I)
 AGENCY_NAME = re.compile(r"\b(?:staffing|recruiting|recruitment|recruiters?|talent (?:solutions|search|partners)|executive search|search (?:group|partners|associates)|personnel services)\b", re.I)
 AGENCY_SELF = re.compile(r"\b[Oo]ur client(?: is\b|,| has\b| seeks\b)|\b(?:is|are|[Ww]e['’]re) (?:an?|the) (?:(?!\bnot\b)[^.]){0,50}\b(?:staffing|recruit(?:ing|ment)|executive search)(?: and [\w-]+)? (?:agency|firm|company)\b")
+
+
+# With no ad to read, only titles and the name speak for an employer, and the word model then takes many a plain list of titles for a
+# public body's: it had refineries and a tractor maker under Government. So that one is given only to a name that says so.
+PUBLIC = re.compile(r"\b(?:city|county|state|town|township|village|borough|parish|public|department|dept|government|municipal|authority|commission|district|courts?|police|sheriff|agency|council|tribe|tribal|nation)\b", re.I)
 
 
 # only words that never tell two firms apart; "Compass" and "Compass Group" are two (coverage.core would make them one)
@@ -108,7 +113,7 @@ class Reader:
         if AGENCY_NAME.search(company) or ads and agency * 2 >= ads:
             return ["staff"]
         score = self.score(company)
-        sure = {c: score[c] - self.least[c] for c in score if score[c] >= self.least[c]}
+        sure = {c: score[c] - self.least[c] for c in score if score[c] >= self.least[c] and (c != "gov" or ads or PUBLIC.search(company))}
         fits = [c for c in sorted(sure, key=sure.get, reverse=True) if sure[c] >= max(sure.values()) - CLOSE][:MOST]
         return (["ai"] if AI_NAME.search(company) or ads and ai * 2 >= ads and ai else []) + fits
 
